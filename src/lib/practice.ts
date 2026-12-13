@@ -1,3 +1,5 @@
+import { insurancePayers } from "./insurance";
+
 export const practice = {
   name: "Arizona Women's Specialists",
   specialty: "Gynecologist",
@@ -177,44 +179,20 @@ export type Carrier = {
   popular?: boolean;
 };
 
+/** "CorVel PPO" under CorVel → "PPO"; "IHP – Claritev PPO" under IHP → "Claritev PPO". */
+function bookingPlanName(network: string, plan: string) {
+  const rest = plan.startsWith(`${network} `) ? plan.slice(network.length).replace(/^\s*[–-]?\s*/, "") : "";
+  return rest && !rest.startsWith("(") ? rest : plan;
+}
+
 /**
- * Networks the practice told us it accepts that were missing from the
- * booking list (Nov 2026), with the plans under each. Booking offers them as
- * carriers and the Insurance page lists them.
+ * The PPO, auto, workers' comp and discount networks from the Insurance page
+ * (src/lib/insurance.ts), with the plans under each. Booking offers them as
+ * carriers.
  */
-export const acceptedNetworks: { name: string; short: string; plans: string[] }[] = [
-  { name: "CorVel", short: "CorVel", plans: ["Auto", "PPO", "Workers Comp"] },
-  { name: "Fusion", short: "Fusion", plans: ["PPO"] },
-  { name: "Galaxy Health", short: "Galaxy", plans: ["PPO", "Savings Card - Discount", "Workers Comp"] },
-  { name: "Gold Kidney Health Plan", short: "GKHP", plans: ["Discount"] },
-  {
-    name: "IHP",
-    short: "IHP",
-    plans: ["Claritev Auto", "Claritev Discount Card", "Claritev PPO", "Claritev Workers Comp"],
-  },
-  { name: "MCCP", short: "MCCP", plans: ["Auto", "PPO", "Workers Comp"] },
-  {
-    name: "MultiPlan Claritev",
-    short: "MP",
-    plans: ["Auto", "Medicare Advantage Plans", "PPO", "ValuePoint - Discount", "Workers Comp"],
-  },
-  {
-    name: "Prime Health",
-    short: "Prime",
-    plans: [
-      "PPO",
-      "Auto",
-      "Workers Comp",
-      "IME - EPO",
-      "Personal Injury Network - AP",
-      "Telemedicine Program for Workers Comp",
-      "WTC - Discount",
-    ],
-  },
-  { name: "Prospect", short: "Prospect", plans: ["SCAN Desert Health Plan", "Letter of Intent"] },
-  { name: "Provider Select", short: "PS", plans: ["PPO"] },
-  { name: "Velocity", short: "Velocity", plans: ["Auto", "PPO", "Workers Comp"] },
-];
+export const acceptedNetworks: { name: string; short: string; plans: string[] }[] = insurancePayers
+  .filter((payer) => payer.group === "network")
+  .map(({ name, short, plans }) => ({ name, short, plans: plans.map((plan) => bookingPlanName(name, plan.name)) }));
 
 const listed: Carrier[] = [
   { name: "1199SEIU National Benefit Fund", short: "1199", color: "#1b4f9c" },
@@ -264,7 +242,9 @@ const listed: Carrier[] = [
 
 export const carriers: Carrier[] = [
   ...listed,
-  ...acceptedNetworks.map(({ name, short }) => ({ name, short, color: "#5c1e2d" })),
+  ...acceptedNetworks
+    .filter(({ name }) => !listed.some((carrier) => carrier.name === name))
+    .map(({ name, short }) => ({ name, short, color: "#5c1e2d" })),
 ].sort((a, b) => a.name.localeCompare(b.name, "en"));
 
 const CARRIER_PLANS: Record<string, string[]> = {

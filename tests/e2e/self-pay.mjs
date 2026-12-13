@@ -32,17 +32,32 @@ export async function run({ call, check, db }) {
   const insurance = await call(null, "GET", "/insurance");
   const insurancePage = clean(insurance.text);
   check(
-    "the Insurance tab opens with the practice's own wording, and no unconfirmed plans",
+    "the Insurance tab opens with the practice's own wording",
     insurance.status === 200 &&
       insurancePage.includes("We accept most major insurance plans and AHCCCS, and help you use your benefits. If you are pregnant, we can refer you to WIC.") &&
-      // Multiplan and Prime Health were confirmed by the practice in Nov 2026; the rest still wait.
-      PENDING_PLANS.filter((plan) => !["Multiplan", "Prime Health"].includes(plan)).every((plan) => !insurancePage.includes(plan)),
+      insurancePage.includes("Search your insurance"),
+  );
+  // Dec 2026: plans from ASPA's credentialing summary, AHCCCS first.
+  const sections = ["AHCCCS (Arizona Medicaid)", "Medicare", "Commercial & Marketplace plans", "PPO networks, auto, workers' comp & discount programs"];
+  const at = sections.map((title) => insurancePage.indexOf(`>${title}</h3>`));
+  check("…lists AHCCCS first, then Medicare, commercial & Marketplace, then networks", at.every((index, i) => index > 0 && (i === 0 || index > at[i - 1])), at.join(","));
+  check(
+    "…with every carrier and network from the credentialing summary",
+    ["Mercy Care", "Health Choice Arizona", "Molina Complete Care", "UnitedHealthcare Community Plan", "Health Choice Pathway", "Wellcare", "Aetna", "Cigna", "Blue Cross Blue Shield of Arizona", "Velocity", "Provider Select", "Prime Health", "MultiPlan Claritev", "IHP", "Gold Kidney Health Plan", "Galaxy Health", "Fusion", "CorVel", "MCCP", "HealthSmart", "Provider Network of America", "UPMC", "Zelis Healthcare", "Three Rivers Provider Network", "USA Managed Care Organization"].every((name) =>
+      insurancePage.includes(`>${name}</h4>`),
+    ),
   );
   check(
-    "…and lists every network the practice confirmed, with its plans",
-    ["Velocity", "Provider Select", "Prospect", "Prime Health", "MultiPlan Claritev", "IHP", "Gold Kidney Health Plan", "Galaxy Health", "Fusion", "CorVel", "MCCP"].every((name) => insurancePage.includes(`>${name}</h3>`)) &&
-      insurancePage.includes("Medicare Advantage Plans") &&
-      insurancePage.includes("Search your insurance"),
+    "…says who accepts each plan and labels discount programs",
+    insurancePage.includes("Dr. Shah") && insurancePage.includes("Julie Denton, NP") && insurancePage.includes("Discount program") && insurancePage.includes("Workers' comp"),
+  );
+  // The plan list only (the booking flow elsewhere on the page names every bookable provider).
+  const planList = insurancePage.slice(insurancePage.indexOf("Accepted plans"), insurancePage.indexOf("t see your insurance?"));
+  const held = ["Kylee", "Tate", "Letter of Intent", "IME", "Personal Injury Network", "SCAN Desert", "Prospect", "Supplemental - AP", "HPO", "Banner Health Network"];
+  check(
+    "…and leaves out Kylee and the entries still being checked",
+    planList.length > 10_000 && held.every((text) => !planList.includes(text)),
+    `${planList.length} chars; ${held.filter((text) => planList.includes(text)).join(", ")}`,
   );
 
   const sitemap = (await call(null, "GET", "/sitemap.xml")).text;

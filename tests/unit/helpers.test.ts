@@ -16,7 +16,8 @@ import { safeNext } from "@/components/auth/safe-next";
 import { bookingIdFromToken, manageLinkExpired, manageToken } from "@/lib/booking-links";
 import { crossSiteBlocked } from "@/lib/csrf";
 import { cleanSourceUrl } from "@/lib/meta";
-import { ALL_VISIT_REASONS, acceptedNetworks, carriers, cleanInsurance, insuranceLabel, plansFor, reasonFor, zocdocReasons } from "@/lib/practice";
+import { insurancePayers } from "@/lib/insurance";
+import { ALL_VISIT_REASONS, carriers, cleanInsurance, insuranceLabel, plansFor, reasonFor, zocdocReasons } from "@/lib/practice";
 import { ctaFor, DEFAULT_PROVIDERS, initialsOf, zocdocAgeDays } from "@/lib/providers";
 import {
   cleanSchedule,
@@ -163,14 +164,27 @@ describe("insurance picker", () => {
     assert.equal(insuranceLabel({ carrier: "Cigna", plan: "PPO" }), "Cigna · PPO");
   });
   it("keeps Medicare in the full list", () => assert.ok(carriers.some((carrier) => carrier.name === "Medicare")));
-  it("offers every network the practice added, with its own plans", () => {
-    for (const name of ["Velocity", "Provider Select", "Prospect", "Prime Health", "MultiPlan Claritev", "IHP", "Gold Kidney Health Plan", "Galaxy Health", "Fusion", "CorVel", "MCCP"]) {
+  it("offers every network from the Insurance page, with its own plans", () => {
+    for (const name of ["Velocity", "Provider Select", "Prime Health", "MultiPlan Claritev", "IHP", "Gold Kidney Health Plan", "Galaxy Health", "Fusion", "CorVel", "MCCP", "HealthSmart", "Zelis Healthcare", "UPMC", "First Health Network"]) {
       assert.ok(carriers.some((carrier) => carrier.name === name), name);
       assert.equal(cleanInsurance({ carrier: name, plan: "PPO" })?.unlisted, undefined, name);
     }
-    assert.deepEqual(plansFor("Velocity"), ["Auto", "PPO", "Workers Comp"]);
-    assert.equal(acceptedNetworks.length, 11);
+    assert.deepEqual(plansFor("Velocity"), ["PPO", "Auto", "Workers' Comp"]);
+    assert.deepEqual(plansFor("IHP"), ["Claritev PPO", "Claritev Auto", "Claritev Workers' Comp", "Claritev Discount Card"]);
+    assert.deepEqual(plansFor("First Health Network"), ["First Health Network (Coventry)"]);
+    assert.ok(!carriers.some((carrier) => carrier.name === "Prospect"), "Prospect is held until ASPA confirms");
     assert.equal(new Set(carriers.map((carrier) => carrier.name)).size, carriers.length, "no carrier twice");
+  });
+  it("keeps Kylee out of the Insurance page and shows offices only for Dr. Shah and Julie", () => {
+    for (const payer of insurancePayers) {
+      for (const plan of payer.plans) {
+        assert.ok(plan.accepts.length > 0, plan.name);
+        for (const item of plan.accepts) assert.ok(["shah", "denton"].includes(item.provider), `${plan.name}: ${item.provider}`);
+      }
+    }
+    assert.equal(insurancePayers[0].group, "ahcccs", "AHCCCS first");
+    const names = insurancePayers.flatMap((payer) => payer.plans.map((plan) => plan.name));
+    assert.equal(new Set(names).size, names.length, "no plan twice");
   });
 });
 
