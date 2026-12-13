@@ -11,15 +11,17 @@
  *   left out of new listings.
  * - Show an office (Maryvale / Arrowhead) only where the plan's own provider
  *   directory lists that provider there (read-only checks, Nov 24 2026).
- * - Ambiguous, pending or duplicate source rows are not published as
- *   accepted; they stay on the internal tracker (see the audit folder).
+ * - Every row on the summary is listed (Yash, Dec 13 2026) except Banner
+ *   Health Network (NON PAR for everyone); duplicate headings are merged.
+ *   Rows whose wording is unclear ("- AP", "IME", "Letter of Intent") are
+ *   listed under ASPA's names and are on the tracker for ASPA to explain.
  *
  * Booking's insurance picker gets the network names from here
  * (`acceptedNetworks` in practice.ts).
  */
 
 export type InsuranceGroup = "ahcccs" | "medicare" | "commercial" | "network";
-export type PlanKind = "ahcccs" | "medicare" | "commercial" | "marketplace" | "ppo" | "epo" | "auto" | "workers-comp" | "discount";
+export type PlanKind = "ahcccs" | "medicare" | "commercial" | "marketplace" | "ppo" | "epo" | "auto" | "workers-comp" | "discount" | "other";
 export type InsuranceProvider = "shah" | "denton";
 export type InsuranceOffice = "maryvale" | "arrowhead";
 
@@ -61,6 +63,7 @@ export const kindLabels: Record<PlanKind, string> = {
   auto: "Auto",
   "workers-comp": "Workers' comp",
   discount: "Discount program",
+  other: "Other",
 };
 
 const S = (offices?: InsuranceOffice[], note?: string): Accepts => ({ provider: "shah", ...(offices ? { offices } : {}), ...(note ? { note } : {}) });
@@ -97,13 +100,13 @@ export const insurancePayers: InsurancePayer[] = [
     plans: [plan("Health Choice Arizona (AHCCCS Complete Care)", "ahcccs", [S(["maryvale"]), J(["maryvale"])])],
   },
   {
-    // DIRECT: Mercy Care Plan. Julie "PAR" with no effective date and not in
-    // Mercy Care's directory → held on the tracker for her.
+    // DIRECT: Mercy Care Plan. Julie: "PAR" with no effective date and not in
+    // Mercy Care's directory yet, so no office shown for her.
     name: "Mercy Care",
     short: "Mercy",
     group: "ahcccs",
     aka: ["Mercy Care Plan", "MCP"],
-    plans: [plan("Mercy Care (AHCCCS Complete Care)", "ahcccs", [S(["maryvale"])])],
+    plans: [plan("Mercy Care (AHCCCS Complete Care)", "ahcccs", [S(["maryvale"]), J()])],
   },
   {
     // ASPA: "Molina - AHCCCS". Molina's directory: Dr. Shah Maryvale; Julie both offices.
@@ -221,12 +224,17 @@ export const insurancePayers: InsurancePayer[] = [
     plans: [plan("Cigna plans", "commercial", [S(["maryvale"]), J()])],
   },
   {
-    // ASPA: "Imperial - HealthCosmos Medical Group - EPO".
+    // ASPA: "Imperial - HealthCosmos Medical Group - EPO", "Imperial -
+    // Marketplace Plan - Discount", "Imperial - Wellpoint - IME".
     name: "Imperial Health Plan",
     short: "Imperial",
     group: "commercial",
-    aka: ["Imperial", "HealthCosmos"],
-    plans: [plan("Imperial Health Plan – HealthCosmos Medical Group EPO", "epo", BOTH)],
+    aka: ["Imperial", "HealthCosmos", "Wellpoint"],
+    plans: [
+      plan("Imperial Health Plan – HealthCosmos Medical Group EPO", "epo", BOTH),
+      plan("Imperial Marketplace Plan – Discount", "discount", BOTH),
+      plan("Imperial – Wellpoint – IME", "other", BOTH),
+    ],
   },
   {
     // DIRECT: UHC - COMMERCIAL and UHC - Exchange.
@@ -296,11 +304,16 @@ export const insurancePayers: InsurancePayer[] = [
     plans: [plan("Gold Kidney Health Plan", "discount", [S()])],
   },
   {
-    // ASPA also lists "HealthSmart ACCEL - IME" and "HealthSmart HPO - AP": held.
     name: "HealthSmart",
     short: "HS",
     group: "network",
-    plans: [plan("HealthSmart PPO", "ppo", BOTH), plan("HealthSmart Auto", "auto", BOTH), plan("HealthSmart Workers' Comp", "workers-comp", BOTH)],
+    plans: [
+      plan("HealthSmart PPO", "ppo", BOTH),
+      plan("HealthSmart Auto", "auto", BOTH),
+      plan("HealthSmart Workers' Comp", "workers-comp", BOTH),
+      plan("HealthSmart ACCEL – IME", "other", BOTH),
+      plan("HealthSmart HPO – AP", "other", BOTH),
+    ],
   },
   {
     name: "IHP",
@@ -336,7 +349,6 @@ export const insurancePayers: InsurancePayer[] = [
   },
   {
     // ASPA "Prime Health PPO, Auto, WC" is one row with three products.
-    // "IME - EPO" and "Personal Injury Network - AP": held.
     name: "Prime Health",
     short: "Prime",
     group: "network",
@@ -346,10 +358,22 @@ export const insurancePayers: InsurancePayer[] = [
       plan("Prime Health Workers' Comp", "workers-comp", BOTH),
       plan("Prime Health Telemedicine Program for Workers' Comp", "workers-comp", BOTH),
       plan("Prime Health WTC", "discount", BOTH),
+      plan("Prime Health IME – EPO", "epo", BOTH),
+      plan("Prime Health Personal Injury Network – AP", "auto", BOTH),
     ],
   },
   {
-    // "Provider Network of America Supplemental - AP": held.
+    // ASPA: Prospect rows (Julie: SCAN Desert Health Plan; Dr. Shah: Letter of Intent).
+    name: "Prospect",
+    short: "Prospect",
+    group: "network",
+    aka: ["SCAN", "Prospect Medical"],
+    plans: [
+      plan("Prospect – SCAN Desert Health Plan – AP", "medicare", [J()]),
+      plan("Prospect – Letter of Intent – AP", "other", [S()]),
+    ],
+  },
+  {
     name: "Provider Network of America",
     short: "PNOA",
     group: "network",
@@ -358,6 +382,7 @@ export const insurancePayers: InsurancePayer[] = [
       plan("Provider Network of America Primary PPO", "ppo", BOTH),
       plan("Provider Network of America Auto", "auto", BOTH),
       plan("Provider Network of America Workers' Comp", "workers-comp", BOTH),
+      plan("Provider Network of America Supplemental – AP", "other", BOTH),
     ],
   },
   {
@@ -394,7 +419,7 @@ export const insurancePayers: InsurancePayer[] = [
   },
   {
     // "Zelis Healthcare Medicare" appears twice in ASPA's list (page break) —
-    // one plan. Workers' comp: Julie has no effective date → Dr. Shah only.
+    // one plan. Workers' comp: Julie is listed without an effective date.
     name: "Zelis Healthcare",
     short: "Zelis",
     group: "network",
@@ -404,7 +429,7 @@ export const insurancePayers: InsurancePayer[] = [
       plan("Zelis Healthcare Medicare", "medicare", BOTH),
       plan("Zelis Healthcare Medicaid / AHCCCS", "ahcccs", BOTH),
       plan("Zelis Healthcare Auto", "auto", BOTH),
-      plan("Zelis Healthcare Workers' Comp", "workers-comp", [S()]),
+      plan("Zelis Healthcare Workers' Comp", "workers-comp", BOTH),
       plan("Zelis Healthcare Supplemental", "discount", BOTH),
     ],
   },

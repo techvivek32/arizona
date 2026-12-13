@@ -165,14 +165,15 @@ describe("insurance picker", () => {
   });
   it("keeps Medicare in the full list", () => assert.ok(carriers.some((carrier) => carrier.name === "Medicare")));
   it("offers every network from the Insurance page, with its own plans", () => {
-    for (const name of ["Velocity", "Provider Select", "Prime Health", "MultiPlan Claritev", "IHP", "Gold Kidney Health Plan", "Galaxy Health", "Fusion", "CorVel", "MCCP", "HealthSmart", "Zelis Healthcare", "UPMC", "First Health Network"]) {
+    for (const name of ["Velocity", "Provider Select", "Prime Health", "MultiPlan Claritev", "IHP", "Gold Kidney Health Plan", "Galaxy Health", "Fusion", "CorVel", "MCCP", "HealthSmart", "Zelis Healthcare", "UPMC", "First Health Network", "Prospect"]) {
       assert.ok(carriers.some((carrier) => carrier.name === name), name);
       assert.equal(cleanInsurance({ carrier: name, plan: "PPO" })?.unlisted, undefined, name);
     }
     assert.deepEqual(plansFor("Velocity"), ["PPO", "Auto", "Workers' Comp"]);
     assert.deepEqual(plansFor("IHP"), ["Claritev PPO", "Claritev Auto", "Claritev Workers' Comp", "Claritev Discount Card"]);
     assert.deepEqual(plansFor("First Health Network"), ["First Health Network (Coventry)"]);
-    assert.ok(!carriers.some((carrier) => carrier.name === "Prospect"), "Prospect is held until ASPA confirms");
+    assert.deepEqual(plansFor("Prospect"), ["SCAN Desert Health Plan – AP", "Letter of Intent – AP"]);
+    assert.ok(!carriers.some((carrier) => carrier.name === "Banner Health Network"), "NON PAR for everyone");
     assert.equal(new Set(carriers.map((carrier) => carrier.name)).size, carriers.length, "no carrier twice");
   });
   it("keeps Kylee out of the Insurance page and shows offices only for Dr. Shah and Julie", () => {

@@ -53,9 +53,13 @@ export async function run({ call, check, db }) {
   );
   // The plan list only (the booking flow elsewhere on the page names every bookable provider).
   const planList = insurancePage.slice(insurancePage.indexOf("Accepted plans"), insurancePage.indexOf("t see your insurance?"));
-  const held = ["Kylee", "Tate", "Letter of Intent", "IME", "Personal Injury Network", "SCAN Desert", "Prospect", "Supplemental - AP", "HPO", "Banner Health Network"];
+  const held = ["Kylee", "Tate", "Banner Health Network"];
   check(
-    "…and leaves out Kylee and the entries still being checked",
+    "…lists every row of the summary, including the ones ASPA still has to explain",
+    ["Letter of Intent – AP", "Prime Health IME – EPO", "Personal Injury Network – AP", "SCAN Desert Health Plan", "HealthSmart ACCEL – IME", "HealthSmart HPO – AP", "Imperial – Wellpoint – IME", "Imperial Marketplace Plan – Discount", "Supplemental – AP"].every((text) => planList.includes(text)),
+  );
+  check(
+    "…and leaves out Kylee and the plan nobody here takes (Banner Health Network)",
     planList.length > 10_000 && held.every((text) => !planList.includes(text)),
     `${planList.length} chars; ${held.filter((text) => planList.includes(text)).join(", ")}`,
   );
