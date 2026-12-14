@@ -3,8 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import DoctorEditor from "@/components/admin/DoctorEditor";
 import { requireAdminPage } from "@/lib/auth";
-import { getMasterSchedule, getProviderReasons, listStaff, loadProviders } from "@/lib/repo";
-import { ALL_VISIT_REASONS } from "@/lib/practice";
+import { getMasterSchedule, getProviderReasons, getVisitReasonCatalog, listStaff, loadProviders } from "@/lib/repo";
 import { arizonaTodayIso } from "@/lib/scheduling";
 
 export const metadata: Metadata = { title: "Doctor — Admin" };
@@ -14,11 +13,12 @@ export const dynamic = "force-dynamic";
 export default async function DoctorPage({ params }: { params: Promise<{ id: string }> }) {
   await requireAdminPage();
   const { id } = await params;
-  const [providers, staff, reasons, master] = await Promise.all([
+  const [providers, staff, reasons, master, allReasons] = await Promise.all([
     loadProviders(true),
     listStaff(),
     getProviderReasons(),
     getMasterSchedule(),
+    getVisitReasonCatalog(),
   ]);
   const provider = id === "new" ? null : (providers.find((item) => item.id === id) ?? null);
   if (id !== "new" && !provider) notFound();
@@ -43,8 +43,8 @@ export default async function DoctorPage({ params }: { params: Promise<{ id: str
         initial={provider}
         login={login}
         today={arizonaTodayIso()}
-        allReasons={[...ALL_VISIT_REASONS]}
-        reasons={provider ? ((reasons as Record<string, string[]>)[provider.id] ?? [...ALL_VISIT_REASONS]) : []}
+        allReasons={allReasons}
+        reasons={provider ? ((reasons as Record<string, string[]>)[provider.id] ?? allReasons) : []}
         scheduleRows={provider ? master.filter((row) => row.providerId === provider.id) : []}
       />
     </div>

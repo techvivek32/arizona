@@ -63,10 +63,30 @@ export default function BookForPatient({
     lang: "en",
   });
   const [form, setForm] = useState<Form>(blank);
+  const [reasons, setReasons] = useState<string[]>(REASONS);
   const [days, setDays] = useState<DayAvailability[] | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  // The live reason list (Admin → Doctors can add and delete reasons):
+  // every reason some provider takes, in the list's order.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetch("/api/admin/visit-reasons", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { all?: string[]; byProvider?: Record<string, string[]> } | null) => {
+        if (cancelled || !data?.all) return;
+        const taken = new Set(Object.values(data.byProvider ?? {}).flat());
+        const list = data.all.filter((reason) => taken.has(reason));
+        if (list.length > 0) setReasons(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   // Open times for the chosen provider and reason, while the popup is open.
   useEffect(() => {
@@ -229,7 +249,7 @@ export default function BookForPatient({
                   }}
                   className={FIELD}
                 >
-                  {REASONS.map((reason) => (
+                  {(reasons.includes(form.reason) ? reasons : [form.reason, ...reasons]).map((reason) => (
                     <option key={reason} value={reason}>
                       {reason}
                     </option>

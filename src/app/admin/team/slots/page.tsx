@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import ProviderReasonsEditor from "@/components/admin/ProviderReasonsEditor";
 import SlotsWorkspace from "@/components/admin/SlotsWorkspace";
 import { addDays } from "@/lib/availability";
-import { getProviderReasons, getWeekSchedule, listSlotBookings, listSlots } from "@/lib/repo";
+import { getProviderReasons, getVisitReasonCatalog, getWeekSchedule, listSlotBookings, listSlots } from "@/lib/repo";
 import { arizonaTodayIso } from "@/lib/scheduling";
 
 export const metadata: Metadata = { title: "Appointment slots — Front desk" };
@@ -14,10 +14,11 @@ export default async function TeamSlotsPage() {
   const schedule = await getWeekSchedule(arizonaTodayIso());
   const from = schedule.week;
   const to = addDays(from, 6);
-  const [slots, bookedBy, reasons] = await Promise.all([
+  const [slots, bookedBy, reasons, allReasons] = await Promise.all([
     listSlots(from, to),
     listSlotBookings(from, to),
     getProviderReasons(),
+    getVisitReasonCatalog(),
   ]);
 
   return (
@@ -28,7 +29,7 @@ export default async function TeamSlotsPage() {
         week has its own plan, so next week can be different.
       </p>
       <SlotsWorkspace schedule={schedule} slots={slots} bookedBy={bookedBy} />
-      <ProviderReasonsEditor initial={reasons} />
+      <ProviderReasonsEditor initial={reasons} all={allReasons} />
     </div>
   );
 }

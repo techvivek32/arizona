@@ -5,19 +5,32 @@ import { insuranceLabel } from "@/lib/practice";
 import { getAllProviders } from "@/lib/providers";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import type { Booking } from "@/lib/models";
+import { timeToMinutes, type Booking } from "@/lib/models";
+import { DateInput } from "@/components/form-fields";
 import { formatShort } from "@/lib/availability";
 import { getOffices } from "@/lib/site-content";
 import { arizonaTodayIso, officeById, shortProviderName } from "@/lib/scheduling";
 import BookForPatient from "./BookForPatient";
 import { FIELD, Notice, StatusBadge } from "./ui";
 
-type Filter = "all" | "confirmed" | "cancelled" | "upcoming";
+/** Confirmed shows by default; a cancelled booking moves to Cancelled. */
+type Filter = "confirmed" | "upcoming" | "cancelled";
+const FILTERS: Filter[] = ["confirmed", "upcoming", "cancelled"];
+
+/** Earliest first: by date, then by time of day ("10:00 am" before "12:00 pm"). */
+function byWhen(a: Booking, b: Booking): number {
+  if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+  return timeToMinutes(a.time) - timeToMinutes(b.time);
+}
 
 export default function BookingsTable({ initial }: { initial: Booking[] }) {
   const panel = usePanel();
   const [bookings, setBookings] = useState(initial);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>("confirmed");
+  // One day, or a From–To range (either end may be left open).
+  const [day, setDay] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [query, setQuery] = useState("");
   const [office, setOffice] = useState("all");
   const [provider, setProvider] = useState("all");
@@ -30,19 +43,28 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
   const rows = useMemo(() => {
     const term = query.trim().toLowerCase();
     return bookings.filter((booking) => {
-      if (filter === "confirmed" && booking.status !== "confirmed") return false;
-      if (filter === "cancelled" && booking.status !== "cancelled") return false;
-      if (filter === "upcoming" && (booking.status !== "confirmed" || booking.date < todayIso)) {
-        return false;
-      }
+      if (filter === "cancelled" ? booking.status !== "cancelled" : booking.status !== "confirmed") return false;
+      if (filter === "upcoming" && booking.date < todayIso) return false;
+      if (day && booking.date !== day) return false;
+      if (!day && from && booking.date < from) return false;
+      if (!day && to && booking.date > to) return false;
       if (office !== "all" && booking.officeId !== office) return false;
       if (provider !== "all" && booking.providerId !== provider) return false;
       if (!term) return true;
       const haystack =
         `${booking.patient.firstName} ${booking.patient.lastName} ${booking.patient.email} ${booking.patient.phone ?? ""} ${booking.reason} ${booking.date} ${shortProviderName(booking.providerId)} ${officeById(booking.officeId)?.area ?? ""}`.toLowerCase();
       return haystack.includes(term);
-    });
-  }, [bookings, filter, query, todayIso, office, provider]);
+    }).sort(byWhen);
+  }, [bookings, filter, query, todayIso, office, provider, day, from, to]);
+
+  const counts = useMemo(
+    () => ({
+      confirmed: bookings.filter((booking) => booking.status === "confirmed").length,
+      upcoming: bookings.filter((booking) => booking.status === "confirmed" && booking.date >= todayIso).length,
+      cancelled: bookings.filter((booking) => booking.status === "cancelled").length,
+    }),
+    [bookings, todayIso],
+  );
 
   async function patchStatus(id: string, status: "confirmed" | "cancelled") {
     if (
@@ -53,6 +75,7 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
     }
     setBusyId(id);
     setError("");
+    setOk("");
     try {
       const response = await fetch(`/api/admin/bookings/${id}`, {
         method: "PATCH",
@@ -65,6 +88,11 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
         return;
       }
       setBookings((prev) => prev.map((item) => (item.id === id ? data.booking : item)));
+      setOk(
+        status === "cancelled"
+          ? "Appointment cancelled — it is now under Cancelled."
+          : "Appointment restored — it is back under Confirmed.",
+      );
     } finally {
       setBusyId(null);
     }
@@ -97,7 +125,7 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
     <div className="mt-6">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex flex-wrap gap-1.5">
-          {(["all", "upcoming", "confirmed", "cancelled"] as const).map((option) => (
+          {FILTERS.map((option) => (
             <button
               key={option}
               type="button"
@@ -108,7 +136,7 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
                   : "border border-line-strong bg-white hover:bg-shell"
               }`}
             >
-              {option}
+              {option} <span className="font-normal opacity-80">({counts[option]})</span>
             </button>
           ))}
         </div>
@@ -160,6 +188,73 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
             }}
           />
         </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-end gap-3 text-[13px]">
+        <label className="flex flex-col gap-1 font-semibold text-plum-soft">
+          Date
+          <DateInput
+            aria-label="Bookings on this date"
+            value={day}
+            onChange={(event) => {
+              setDay(event.target.value);
+              setFrom("");
+              setTo("");
+            }}
+            className={`${FIELD} w-auto! py-1.5!`}
+          />
+        </label>
+        <span className="pb-2.5 text-plum-soft">or</span>
+        <label className="flex flex-col gap-1 font-semibold text-plum-soft">
+          From
+          <DateInput
+            aria-label="Bookings from this date"
+            value={from}
+            max={to || undefined}
+            onChange={(event) => {
+              setFrom(event.target.value);
+              setDay("");
+            }}
+            className={`${FIELD} w-auto! py-1.5!`}
+          />
+        </label>
+        <label className="flex flex-col gap-1 font-semibold text-plum-soft">
+          To
+          <DateInput
+            aria-label="Bookings up to this date"
+            value={to}
+            min={from || undefined}
+            onChange={(event) => {
+              setTo(event.target.value);
+              setDay("");
+            }}
+            className={`${FIELD} w-auto! py-1.5!`}
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => {
+            setDay(todayIso);
+            setFrom("");
+            setTo("");
+          }}
+          className="focus-ring mb-0.5 rounded-full border border-line-strong bg-white px-3 py-1.5 font-semibold hover:bg-shell"
+        >
+          Today
+        </button>
+        {(day || from || to) && (
+          <button
+            type="button"
+            onClick={() => {
+              setDay("");
+              setFrom("");
+              setTo("");
+            }}
+            className="focus-ring mb-0.5 rounded-full px-3 py-1.5 font-semibold text-wine hover:bg-wine-soft"
+          >
+            Clear dates
+          </button>
+        )}
       </div>
 
       <Notice tone="error">{error}</Notice>

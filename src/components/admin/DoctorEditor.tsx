@@ -595,13 +595,19 @@ function SignIn({ providerId, initialEmail }: { providerId: string; initialEmail
   );
 }
 
-/** Which visit reasons this provider's booking form offers. */
-function Reasons({ providerId, all, initial }: { providerId: string; all: string[]; initial: string[] }) {
+/**
+ * Which visit reasons this provider's booking form offers — and the reason
+ * list itself: add a new reason (ticked here at once) or delete one from
+ * every provider's form. Bookings already made keep their reason.
+ */
+function Reasons({ providerId, all: initialAll, initial }: { providerId: string; all: string[]; initial: string[] }) {
+  const [all, setAll] = useState(initialAll);
   const [ticked, setTicked] = useState(() => new Set(initial));
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
+  const [draft, setDraft] = useState("");
 
   function toggle(reason: string) {
     const next = new Set(ticked);
@@ -636,6 +642,68 @@ function Reasons({ providerId, all, initial }: { providerId: string; all: string
     }
   }
 
+  async function add(event: React.FormEvent) {
+    event.preventDefault();
+    const reason = draft.trim().replace(/\s+/g, " ");
+    if (!reason) return;
+    setBusy(true);
+    setError("");
+    setOk("");
+    try {
+      const response = await fetch("/api/admin/visit-reasons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason, providerId }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error ?? "Could not add the visit reason");
+        return;
+      }
+      const added: string = data.all.find((item: string) => item.toLowerCase() === reason.toLowerCase()) ?? reason;
+      setAll(data.all);
+      setTicked((prev) => new Set([...prev, added]));
+      setDraft("");
+      setOk(`Added “${added}” and ticked it for this provider. Other providers can tick it on their own page.`);
+    } catch {
+      setError("Could not reach the server");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(reason: string) {
+    if (
+      !window.confirm(
+        `Delete “${reason}” from the visit-reason list?\n\nIt comes off every provider's booking form. Bookings already made keep it.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setOk("");
+    try {
+      const response = await fetch("/api/admin/visit-reasons", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error ?? "Could not delete the visit reason");
+        return;
+      }
+      setAll(data.all);
+      setTicked((prev) => new Set([...prev].filter((item) => item !== reason)));
+      setOk(`Deleted “${reason}”.`);
+    } catch {
+      setError("Could not reach the server");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className={CARD}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -656,17 +724,45 @@ function Reasons({ providerId, all, initial }: { providerId: string; all: string
       </div>
       <div className="mt-4 grid gap-x-6 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
         {all.map((reason) => (
-          <label key={reason} className="flex items-start gap-2 py-1 text-[14px]">
-            <input
-              type="checkbox"
-              checked={ticked.has(reason)}
-              onChange={() => toggle(reason)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-wine"
-            />
-            {reasonLabel(reason, "en")}
-          </label>
+          <div key={reason} className="group flex items-start gap-1">
+            <label className="flex flex-1 items-start gap-2 py-1 text-[14px]">
+              <input
+                type="checkbox"
+                checked={ticked.has(reason)}
+                onChange={() => toggle(reason)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-wine"
+              />
+              {reasonLabel(reason, "en")}
+            </label>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => remove(reason)}
+              aria-label={`Delete visit reason ${reason}`}
+              title="Delete this reason from the list"
+              className="focus-ring mt-0.5 rounded px-1.5 text-[16px] leading-6 text-plum-soft opacity-60 transition hover:bg-wine-soft hover:text-wine hover:opacity-100 group-hover:opacity-100 disabled:opacity-30"
+            >
+              ×
+            </button>
+          </div>
         ))}
       </div>
+      <form onSubmit={add} className="mt-4 flex flex-wrap items-center gap-2 border-t border-mist pt-4">
+        <label htmlFor={`new-reason-${providerId}`} className="sr-only">
+          New visit reason
+        </label>
+        <input
+          id={`new-reason-${providerId}`}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          maxLength={80}
+          placeholder="New visit reason, e.g. Missed Period"
+          className={`${FIELD} sm:max-w-sm`}
+        />
+        <button type="submit" disabled={busy || draft.trim().length < 3} className={BTN_QUIET}>
+          + Add reason
+        </button>
+      </form>
       <button type="button" onClick={save} disabled={busy || !dirty || ticked.size === 0} className={`${BTN_PRIMARY} mt-4`}>
         {busy ? "Saving…" : dirty ? "Save visit reasons" : "Saved"}
       </button>

@@ -2,17 +2,14 @@
 
 import { getProviders } from "@/lib/providers";
 import { useState } from "react";
-import { visitReasons } from "@/lib/practice";
 import { BTN_PRIMARY, BTN_QUIET, CARD, Notice } from "./ui";
-
-const REASONS: string[] = [...visitReasons.popular, ...visitReasons.all];
 
 /** Provider id -> the reasons they see. A provider not in the map sees all. */
 type ReasonMap = Partial<Record<string, string[]>>;
 
-function toTicks(map: ReasonMap): Record<string, Set<string>> {
+function toTicks(map: ReasonMap, all: string[]): Record<string, Set<string>> {
   return Object.fromEntries(
-    getProviders().map((provider) => [provider.id, new Set(map[provider.id] ?? REASONS)]),
+    getProviders().map((provider) => [provider.id, new Set(map[provider.id] ?? all)]),
   );
 }
 
@@ -20,8 +17,9 @@ function toTicks(map: ReasonMap): Record<string, Set<string>> {
  * Which visit reasons each provider takes — the list in their booking form
  * on /book. The server fills in each provider's Zocdoc list until saved.
  */
-export default function ProviderReasonsEditor({ initial }: { initial: ReasonMap }) {
-  const [ticks, setTicks] = useState(() => toTicks(initial));
+export default function ProviderReasonsEditor({ initial, all }: { initial: ReasonMap; all: string[] }) {
+  const REASONS = all;
+  const [ticks, setTicks] = useState(() => toTicks(initial, all));
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -67,7 +65,7 @@ export default function ProviderReasonsEditor({ initial }: { initial: ReasonMap 
         setError(data.error ?? "Could not save visit reasons");
         return;
       }
-      setTicks(toTicks(data.reasons));
+      setTicks(toTicks(data.reasons, all));
       setDirty(false);
       setOk("Visit reasons saved. Booking now only shows each provider for the reasons ticked.");
     } catch {

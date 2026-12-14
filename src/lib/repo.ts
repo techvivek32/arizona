@@ -45,6 +45,7 @@ import {
   mondayOf,
   normaliseTime,
   providerIds,
+  shortProviderName,
   WEEK_ORDER,
   WEEKDAY_NAMES,
   type OfficeId,
@@ -52,7 +53,7 @@ import {
   type ScheduleRow,
 } from "./scheduling";
 import { bookingIdFromToken, manageLinkExpired } from "./booking-links";
-import { ALL_VISIT_REASONS, visitReasons, zocdocReasons } from "./practice";
+import { ALL_VISIT_REASONS, defaultVisitReason, visitReasons, zocdocReasons } from "./practice";
 import {
   AVATAR_COLORS,
   ctaFor,
@@ -1672,6 +1673,30 @@ type ReasonsDoc = { _id: string; reasons: ProviderReasons; updatedAt: Date };
  */
 const REASONS_DOC = "providerVisitReasons";
 
+/* The reason list itself: Zocdoc's names, plus reasons admin added, minus
+ * reasons admin deleted (Admin → Doctors → Visit reasons). Bookings keep the
+ * reason they were made with, so deleting one never touches a booking. */
+type ReasonCatalogDoc = { _id: string; added: string[]; removed: string[]; updatedAt: Date };
+
+const CATALOG_DOC = "visitReasonCatalog";
+
+const sameReason = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+function mergeCatalog(doc: ReasonCatalogDoc | null): string[] {
+  const removed = doc?.removed ?? [];
+  const list = ALL_VISIT_REASONS.filter((reason) => !removed.includes(reason));
+  for (const reason of doc?.added ?? []) {
+    if (!removed.includes(reason) && !list.some((item) => sameReason(item, reason))) list.push(reason);
+  }
+  return list;
+}
+
+/** Every visit reason a provider can be given, in master order (added ones last). */
+export async function getVisitReasonCatalog(): Promise<string[]> {
+  const db = await getDb();
+  return mergeCatalog(await db.collection<ReasonCatalogDoc>("settings").findOne({ _id: CATALOG_DOC }));
+}
+
 /**
  * Every provider's visit reasons: what admin saved, else their Zocdoc list.
  * Kept in the master order so dropdowns read the same everywhere.
@@ -1679,17 +1704,20 @@ const REASONS_DOC = "providerVisitReasons";
 export async function getProviderReasons(): Promise<Record<ProviderId, string[]>> {
   await ensureIndexes();
   const db = await getDb();
-  const doc = await db.collection<ReasonsDoc>("settings").findOne({ _id: REASONS_DOC });
+  const [doc, catalog] = await Promise.all([
+    db.collection<ReasonsDoc>("settings").findOne({ _id: REASONS_DOC }),
+    getVisitReasonCatalog(),
+  ]);
   const saved = doc?.reasons ?? {};
   return Object.fromEntries(
     providerIds().map((id) => {
-      const fallback = [...(zocdocReasons[id] ?? ALL_VISIT_REASONS)];
-      const own = (saved[id] ?? []).filter((reason) => ALL_VISIT_REASONS.includes(reason));
-      if (own.length === 0) return [id, fallback];
+      const fallback = (zocdocReasons[id] ?? catalog).filter((reason) => catalog.includes(reason));
+      const own = (saved[id] ?? []).filter((reason) => catalog.includes(reason));
+      if (own.length === 0) return [id, fallback.length > 0 ? fallback : catalog];
       // Admin's ticks, in the provider's Zocdoc order, then any extras.
       const ordered = [
         ...fallback.filter((reason) => own.includes(reason)),
-        ...ALL_VISIT_REASONS.filter((reason) => own.includes(reason) && !fallback.includes(reason)),
+        ...catalog.filter((reason) => own.includes(reason) && !fallback.includes(reason)),
       ];
       return [id, ordered];
     }),
@@ -1699,8 +1727,11 @@ export async function getProviderReasons(): Promise<Record<ProviderId, string[]>
 /** One provider's visit reasons (Admin → Doctors), keeping everyone else's. */
 export async function saveReasonsFor(providerId: string, reasons: string[]): Promise<string[]> {
   const db = await getDb();
-  const doc = await db.collection<ReasonsDoc>("settings").findOne({ _id: REASONS_DOC });
-  const clean = [...new Set(reasons.filter((reason) => ALL_VISIT_REASONS.includes(reason)))];
+  const [doc, catalog] = await Promise.all([
+    db.collection<ReasonsDoc>("settings").findOne({ _id: REASONS_DOC }),
+    getVisitReasonCatalog(),
+  ]);
+  const clean = [...new Set(reasons.filter((reason) => catalog.includes(reason)))];
   if (clean.length === 0) throw new ProviderInputError("Pick at least one visit reason");
   await saveProviderReasons({ ...(doc?.reasons ?? {}), [providerId]: clean });
   return clean;
@@ -1716,6 +1747,91 @@ export async function saveProviderReasons(reasons: ProviderReasons): Promise<voi
       { $set: { reasons, updatedAt: new Date() } },
       { upsert: true },
     );
+}
+
+/**
+ * Adds a visit reason to the list — and, with a provider, ticks it on their
+ * booking form. Returns the new list and that provider's reasons.
+ */
+export async function addVisitReason(
+  text: string,
+  providerId?: ProviderId,
+): Promise<{ all: string[]; reasons: string[] | null }> {
+  const reason = text.trim().replace(/\s+/g, " ").slice(0, 80);
+  if (reason.length < 3) throw new ProviderInputError("Type the visit reason (at least 3 letters)");
+  const db = await getDb();
+  const settings = db.collection<ReasonCatalogDoc>("settings");
+  const doc = await settings.findOne({ _id: CATALOG_DOC });
+  const current = mergeCatalog(doc);
+  const existing = current.find((item) => sameReason(item, reason));
+  const name = existing ?? ALL_VISIT_REASONS.find((item) => sameReason(item, reason)) ?? reason;
+  if (!existing) {
+    const builtIn = ALL_VISIT_REASONS.includes(name);
+    await settings.updateOne(
+      { _id: CATALOG_DOC },
+      {
+        $set: {
+          added: builtIn ? (doc?.added ?? []) : [...(doc?.added ?? []), name],
+          removed: (doc?.removed ?? []).filter((item) => item !== name),
+          updatedAt: new Date(),
+        },
+      },
+      { upsert: true },
+    );
+  }
+  let reasons: string[] | null = null;
+  if (providerId) {
+    const mine = (await getProviderReasons())[providerId] ?? [];
+    reasons = mine.includes(name) ? mine : await saveReasonsFor(providerId, [...mine, name]);
+  }
+  return { all: await getVisitReasonCatalog(), reasons };
+}
+
+/**
+ * Deletes a visit reason from the list and from every provider's booking
+ * form. Bookings already made keep it. Refused when it is some provider's
+ * only reason, or the default reason bookings fall back on.
+ */
+export async function deleteVisitReason(reason: string): Promise<string[]> {
+  const db = await getDb();
+  const settings = db.collection<ReasonCatalogDoc>("settings");
+  const doc = await settings.findOne({ _id: CATALOG_DOC });
+  const current = mergeCatalog(doc);
+  if (!current.includes(reason)) throw new ProviderInputError("That visit reason is not on the list");
+  if (sameReason(reason, defaultVisitReason)) {
+    throw new ProviderInputError(`"${defaultVisitReason}" is the default visit reason, so it can't be deleted. Untick it instead.`);
+  }
+  if (current.length <= 1) throw new ProviderInputError("The list needs at least one visit reason");
+  const map = await getProviderReasons();
+  const stuck = providerIds().filter((id) => map[id].length === 1 && map[id][0] === reason);
+  if (stuck.length > 0) {
+    throw new ProviderInputError(
+      `"${reason}" is the only visit reason for ${stuck.map((id) => shortProviderName(id)).join(", ")}. Tick another reason for them first.`,
+    );
+  }
+  await settings.updateOne(
+    { _id: CATALOG_DOC },
+    {
+      $set: {
+        added: (doc?.added ?? []).filter((item) => item !== reason),
+        removed: ALL_VISIT_REASONS.includes(reason)
+          ? [...new Set([...(doc?.removed ?? []), reason])]
+          : (doc?.removed ?? []),
+        updatedAt: new Date(),
+      },
+    },
+    { upsert: true },
+  );
+  // Take it off any saved provider list too, so it can't come back by itself.
+  const saved = (await db.collection<ReasonsDoc>("settings").findOne({ _id: REASONS_DOC }))?.reasons;
+  if (saved && Object.values(saved).some((list) => list?.includes(reason))) {
+    await saveProviderReasons(
+      Object.fromEntries(
+        Object.entries(saved).map(([id, list]) => [id, (list ?? []).filter((item) => item !== reason)]),
+      ),
+    );
+  }
+  return getVisitReasonCatalog();
 }
 
 /** Providers who see this reason, or null when no reason is given. */
