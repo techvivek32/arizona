@@ -12,6 +12,9 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const CLICK_COOKIE = "awsp_fbclid";
 const NINETY_DAYS = 60 * 60 * 24 * 90;
+/** Same name and lifetime as SOURCE_COOKIE / SOURCE_DAYS in src/lib/ad-source.ts. */
+const SOURCE_COOKIE = "awsp_src";
+const THIRTY_DAYS = 60 * 60 * 24 * 30;
 
 /**
  * Content-Security-Policy with a fresh nonce per page view. Only scripts that
@@ -79,6 +82,23 @@ export function proxy(request: NextRequest) {
       path: "/",
       httpOnly: false,
     });
+  }
+
+  // Which ad brought this visitor (utm_source / utm_campaign on the ad link),
+  // kept so a booking can note it for the office's own count of bookings per
+  // campaign. Never sent anywhere; the latest ad click wins.
+  const utmSource = request.nextUrl.searchParams.get("utm_source");
+  if (utmSource) {
+    const channel = utmSource.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
+    const campaign = (request.nextUrl.searchParams.get("utm_campaign") ?? "").slice(0, 80);
+    if (channel) {
+      response.cookies.set(SOURCE_COOKIE, `${channel}|${campaign}`, {
+        maxAge: THIRTY_DAYS,
+        sameSite: "lax",
+        path: "/",
+        httpOnly: true,
+      });
+    }
   }
 
   return response;

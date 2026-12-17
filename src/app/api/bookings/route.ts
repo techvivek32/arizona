@@ -13,6 +13,7 @@ import { fromPrivatePage, sendServerEvent } from "@/lib/meta";
 import { isEmailVerified } from "@/lib/otp";
 import { sendCancellation, sendConfirmation } from "@/lib/appointment-emails";
 import { clientIp, limited } from "@/lib/rate-limit";
+import { adSourceFromCookies } from "@/lib/ad-source";
 import {
   BookingInPastError,
   cancelBookingById,
@@ -148,6 +149,9 @@ export async function POST(request: Request) {
       userId: session?.id ?? (await userIdByEmail(normalisedEmail)),
       lang: isLang(body.lang) ? body.lang : "en",
       via: session ? "account" : "guest",
+      // Which ad brought them (our own count of bookings per campaign); a
+      // moved appointment keeps the one it was first booked from.
+      source: moving ? (moving.source ?? null) : adSourceFromCookies(request.headers.get("cookie")),
       reason,
       patientType: body.patientType === "new" ? "new" : "existing",
       insurance: cleanInsurance(body.insurance),

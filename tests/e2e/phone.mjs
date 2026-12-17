@@ -42,15 +42,20 @@ export async function run({ call, check, db, admin, doctor }) {
   ]);
   check("no phone, a short or made-up number, a number from another country under the US, or Male is refused", refused.every((r) => r.status === 400), refused.map((r) => r.status).join(","));
 
+  // Arrives from a Facebook ad link first: the booking notes the campaign.
+  const landing = await call(P, "GET", "/?utm_source=facebook&utm_medium=paid&utm_campaign=E2E%20Test%20Campaign");
+  check("an ad link's campaign is kept in our own cookie", (landing.headers.getSetCookie?.() ?? []).some((c) => c.startsWith("awsp_src=") && /httponly/i.test(c)));
   const booked = await book({ phone: "1 623.555.0199" });
   check("a patient books with a mobile phone number", booked.status === 201, `${booked.status} ${booked.text.slice(0, 160)}`);
   const id = booked.data?.booking?.id;
   const doc = id ? await db.collection("bookings").findOne({ _id: new ObjectId(id) }) : null;
   check("…saved in one tidy format with the booking", doc?.patient?.phone === "(623) 555-0199" && doc.patient.sex === "Female", JSON.stringify(doc?.patient));
+  check("…and it notes the Meta ad campaign it came from", doc?.source?.channel === "meta" && doc.source.campaign === "E2E Test Campaign", JSON.stringify(doc?.source));
 
   const detail = (await call(A, "GET", `/admin/bookings/${id}`)).text.replace(/<!-- -->/g, "");
   check("the front desk sees it on the booking, as a number to call", detail.includes("Mobile phone") && detail.includes("(623) 555-0199") && detail.includes('href="tel:+16235550199"'));
   check("…and in the bookings list", (await call(A, "GET", "/admin/bookings")).text.replace(/<!-- -->/g, "").includes("(623) 555-0199"));
+  check("…tagged as a Meta ad there and on the booking page", (await call(A, "GET", "/admin/bookings")).text.includes("Meta ad") && detail.includes("E2E Test Campaign"));
   const panel = await call(D, "GET", `/api/doctor/bookings?provider=denton`);
   check("the doctor's own list has it too", (panel.data?.bookings ?? []).some((booking) => booking.id === id && booking.patient.phone === "(623) 555-0199"));
 

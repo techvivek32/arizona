@@ -197,6 +197,8 @@ export type BookingDoc = {
   intake?: Intake | null;
   /** How the booking was made: signed-in account or verified-email guest. */
   via?: "account" | "guest" | "staff";
+  /** The ad that brought the patient (utm on the ad link). Our records only — never sent out. */
+  source?: { channel: string; campaign?: string } | null;
   createdAt: Date;
   /**
    * Admin → Archive. A deleted booking is first archived: hidden from every

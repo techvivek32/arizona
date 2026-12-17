@@ -212,6 +212,12 @@ export default async function PrivacyPage() {
                 you browse. It is never shared with Meta if you have opted out.
               </>,
               <>
+                <code className="rounded bg-shell px-1.5 py-0.5 text-[0.9em]">awsp_src</code> —
+                our own cookie, noting which ad campaign link you arrived from (for 30 days). If you
+                book, our office sees that the booking came from that campaign, so we can tell which
+                ads help people find care. It is kept in our own records and never shared.
+              </>,
+              <>
                 <code className="rounded bg-shell px-1.5 py-0.5 text-[0.9em]">_ga</code> and <code className="rounded bg-shell px-1.5 py-0.5 text-[0.9em]">_ga_*</code> — set by Google Analytics to count visits
                 to our public pages.
               </>,

@@ -3,6 +3,7 @@ import EmailPatientButton from "./EmailComposer";
 import { bookingForEmail } from "@/lib/email-bookings";
 import { phoneHref } from "@/lib/phone";
 import { insuranceLabel } from "@/lib/practice";
+import { adSourceLabel } from "@/lib/ad-source";
 import { formatLong } from "@/lib/availability";
 import type { Booking } from "@/lib/models";
 import { officeById, providerById } from "@/lib/scheduling";
@@ -163,6 +164,12 @@ export default function BookingDetail({
             label="Booked"
             value={`${new Date(booking.createdAt).toLocaleString("en-US", { timeZone: "America/Phoenix" })} · ${VIA[booking.via ?? "account"] ?? VIA.account} · ${booking.lang === "es" ? "Spanish" : "English"}`}
           />
+          {booking.source && (
+            <Row
+              label="Came from"
+              value={`${adSourceLabel(booking.source)}${booking.source.campaign ? ` — ${booking.source.campaign}` : ""}`}
+            />
+          )}
           <Row
             label="Emails"
             value={[

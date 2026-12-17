@@ -2051,6 +2051,7 @@ export type NewBooking = {
   userId?: string | null;
   lang?: "en" | "es";
   via?: "account" | "guest" | "staff";
+  source?: { channel: string; campaign?: string } | null;
   reason: string;
   patientType: "new" | "existing";
   insurance: { carrier: string; plan: string } | null;
@@ -2102,6 +2103,7 @@ export async function createBooking(input: NewBooking): Promise<Booking> {
     status: "confirmed",
     lang: input.lang ?? "en",
     via: input.via ?? "account",
+    ...(input.source ? { source: input.source } : {}),
     createdAt: new Date(),
   };
 

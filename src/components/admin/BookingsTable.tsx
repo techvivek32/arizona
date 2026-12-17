@@ -2,6 +2,7 @@
 
 import { usePanel } from "./panel-context";
 import { insuranceLabel } from "@/lib/practice";
+import { adSourceLabel } from "@/lib/ad-source";
 import { getAllProviders } from "@/lib/providers";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -34,6 +35,8 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
   const [query, setQuery] = useState("");
   const [office, setOffice] = useState("all");
   const [provider, setProvider] = useState("all");
+  // "all", "ads" (any ad), "none" (no ad), or one channel such as "meta".
+  const [source, setSource] = useState("all");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
@@ -50,12 +53,21 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
       if (!day && to && booking.date > to) return false;
       if (office !== "all" && booking.officeId !== office) return false;
       if (provider !== "all" && booking.providerId !== provider) return false;
+      if (source === "ads" && !booking.source) return false;
+      if (source === "none" && booking.source) return false;
+      if (!["all", "ads", "none"].includes(source) && booking.source?.channel !== source) return false;
       if (!term) return true;
       const haystack =
-        `${booking.patient.firstName} ${booking.patient.lastName} ${booking.patient.email} ${booking.patient.phone ?? ""} ${booking.reason} ${booking.date} ${shortProviderName(booking.providerId)} ${officeById(booking.officeId)?.area ?? ""}`.toLowerCase();
+        `${booking.patient.firstName} ${booking.patient.lastName} ${booking.patient.email} ${booking.patient.phone ?? ""} ${booking.reason} ${booking.date} ${shortProviderName(booking.providerId)} ${officeById(booking.officeId)?.area ?? ""} ${booking.source ? `${adSourceLabel(booking.source)} ${booking.source.campaign ?? ""}` : ""}`.toLowerCase();
       return haystack.includes(term);
     }).sort(byWhen);
-  }, [bookings, filter, query, todayIso, office, provider, day, from, to]);
+  }, [bookings, filter, query, todayIso, office, provider, day, from, to, source]);
+
+  // Channels that actually brought bookings, for the Source filter.
+  const channels = useMemo(
+    () => [...new Set(bookings.flatMap((booking) => (booking.source ? [booking.source.channel] : [])))].sort(),
+    [bookings],
+  );
 
   const counts = useMemo(
     () => ({
@@ -172,8 +184,27 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
             </option>
           ))}
         </select>
+        <select
+          aria-label="Where the booking came from"
+          value={source}
+          onChange={(event) => setSource(event.target.value)}
+          className={`${FIELD} w-auto!`}
+        >
+          <option value="all">All sources</option>
+          <option value="ads">From any ad</option>
+          {channels.map((channel) => (
+            <option key={channel} value={channel}>
+              {adSourceLabel({ channel })}
+            </option>
+          ))}
+          {!channels.includes("meta") && <option value="meta">Meta ad</option>}
+          <option value="none">Not from an ad</option>
+        </select>
         <span className="text-[14px] text-plum-soft">
           {rows.length} of {bookings.length}
+          {source !== "all" && rows.length > 0 && (
+            <> · {rows.filter((booking) => booking.patientType === "new").length} new patients</>
+          )}
         </span>
         <div className="ml-auto">
           <BookForPatient
@@ -334,6 +365,14 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
                       {booking.via === "staff" && (
                         <span className="rounded bg-shell px-1.5 py-0.5 text-plum-soft">
                           By staff
+                        </span>
+                      )}
+                      {booking.source && (
+                        <span
+                          className="rounded bg-sage-soft px-1.5 py-0.5 text-sage-ink"
+                          title={booking.source.campaign ? `Campaign: ${booking.source.campaign}` : undefined}
+                        >
+                          {adSourceLabel(booking.source)}
                         </span>
                       )}
                       {booking.lang === "es" && (
