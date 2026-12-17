@@ -30,6 +30,7 @@ import {
 } from "./models";
 import {
   addDays,
+  formatShort,
   fromIso,
   type DayAvailability,
   type DaySlot,
@@ -1238,19 +1239,23 @@ export type SlotInput = {
  * running the same batch twice is harmless.
  */
 export async function createSlots(input: SlotInput): Promise<{ added: number; skipped: number }> {
-  const entries = input.dates.flatMap((date) =>
-    input.times.map((time) => ({
-      date,
-      time,
-      providerId: input.providerId,
-      officeId: input.officeId,
-    })),
-  );
+  // Holidays are left out here too, so their times don't join the week plan.
+  const closed = await holidayDatesIn(input.dates);
+  const entries = input.dates
+    .filter((date) => !closed.has(date))
+    .flatMap((date) =>
+      input.times.map((time) => ({
+        date,
+        time,
+        providerId: input.providerId,
+        officeId: input.officeId,
+      })),
+    );
   const result = await insertSlots(entries, input.capacity);
   // The week plan stays the one source of truth: an extra time joins it, so
   // saving the plan later keeps it instead of closing it.
   await syncWeekPlans(entries, "add");
-  return result;
+  return { added: result.added, skipped: result.skipped + closed.size * input.times.length };
 }
 
 /**
@@ -1303,7 +1308,11 @@ async function insertSlots(
   capacity = 1,
 ): Promise<{ added: number; skipped: number }> {
   const { slots } = await collections();
-  const docs: SlotDoc[] = entries.map((entry) => {
+  // Nothing opens on a holiday — however the times were asked for (week
+  // plan, fixed schedule, an extra time). Removing the holiday re-opens them.
+  const closed = await holidayDatesIn(entries.map((entry) => entry.date));
+  const open = entries.filter((entry) => !closed.has(entry.date));
+  const docs: SlotDoc[] = open.map((entry) => {
     const minutes = timeToMinutes(entry.time);
     return {
       _id: new ObjectId(),
@@ -1319,15 +1328,15 @@ async function insertSlots(
     };
   });
 
-  if (docs.length === 0) return { added: 0, skipped: 0 };
+  if (docs.length === 0) return { added: 0, skipped: entries.length };
 
   try {
     const result = await slots.insertMany(docs, { ordered: false });
-    return { added: result.insertedCount, skipped: docs.length - result.insertedCount };
+    return { added: result.insertedCount, skipped: entries.length - result.insertedCount };
   } catch (error) {
     // Duplicate (date, time, provider) entries are expected — count what landed.
     const written = (error as { result?: { insertedCount?: number } })?.result?.insertedCount ?? 0;
-    return { added: written, skipped: docs.length - written };
+    return { added: written, skipped: entries.length - written };
   }
 }
 
@@ -1658,6 +1667,146 @@ export async function saveWeekSchedule(
     }));
 
   return { week, rows, added, removed, keptBooked };
+}
+
+/* ------------------------------------------------------------- holidays -- */
+
+/** A day the practice is closed: no appointment times open on it. */
+export type Holiday = { date: string; reason: string };
+
+type HolidayDoc = { _id: string; reason: string; createdAt: Date; updatedAt: Date };
+
+/** What closing a day did: open times removed, and booked ones left for the office to move. */
+export type HolidayChange = {
+  holiday: Holiday | null;
+  closed: number;
+  reopened: number;
+  keptBooked: WeekSaveResult["keptBooked"];
+};
+
+export class HolidayInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "HolidayInputError";
+  }
+}
+
+async function holidaysCollection() {
+  const db = await getDb();
+  return db.collection<HolidayDoc>("holidays");
+}
+
+async function holidayDatesIn(dates: string[]): Promise<Set<string>> {
+  if (dates.length === 0) return new Set();
+  const docs = await (await holidaysCollection())
+    .find({ _id: { $in: [...new Set(dates)] } }, { projection: { _id: 1 } })
+    .toArray();
+  return new Set(docs.map((doc) => doc._id));
+}
+
+/** Every holiday, earliest first. */
+export async function listHolidays(): Promise<Holiday[]> {
+  const docs = await (await holidaysCollection()).find({}).sort({ _id: 1 }).toArray();
+  return docs.map((doc) => ({ date: doc._id, reason: doc.reason }));
+}
+
+function cleanHoliday(date: unknown, reason: unknown): Holiday {
+  const iso = typeof date === "string" ? date.trim() : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || fromIso(iso).toISOString().slice(0, 10) !== iso) {
+    throw new HolidayInputError("Pick a date");
+  }
+  if (iso < arizonaTodayIso()) throw new HolidayInputError("That date has passed — pick today or a later day");
+  const text = typeof reason === "string" ? reason.trim().replace(/\s+/g, " ").slice(0, 80) : "";
+  return { date: iso, reason: text || "Holiday" };
+}
+
+/**
+ * Closes a day: every open time is removed; a booked time is switched off so
+ * no one else can take it, and its booking is kept for the office to move.
+ */
+async function closeDay(date: string): Promise<Pick<HolidayChange, "closed" | "keptBooked">> {
+  const { slots, bookings } = await collections();
+  const closed = (await slots.deleteMany({ date, booked: 0 })).deletedCount;
+  const booked = await slots.find({ date, booked: { $gt: 0 } }).sort({ minutes: 1 }).toArray();
+  if (booked.length > 0) {
+    await slots.updateMany(
+      { _id: { $in: booked.filter((slot) => slot.active).map((slot) => slot._id) } },
+      { $set: { active: false, holidayClosed: true } },
+    );
+  }
+  const holders = booked.length
+    ? await bookings
+        .find({ ...LIVE_BOOKING, slotId: { $in: booked.map((slot) => slot._id) }, status: "confirmed" })
+        .toArray()
+    : [];
+  const keptBooked = booked.map((slot) => ({
+    date: slot.date,
+    time: slot.time,
+    providerId: slot.providerId ?? null,
+    officeId: slot.officeId ?? null,
+    patients: holders
+      .filter((booking) => booking.slotId.equals(slot._id))
+      .map((booking) => `${booking.patient.firstName} ${booking.patient.lastName}`),
+  }));
+  return { closed, keptBooked };
+}
+
+/** Opens a day again from its week plan (call after its holiday is gone). */
+async function reopenDay(date: string): Promise<number> {
+  if (date < arizonaTodayIso()) return 0;
+  const { slots } = await collections();
+  await slots.updateMany({ date, holidayClosed: true }, { $set: { active: true }, $unset: { holidayClosed: "" } });
+  const before = await slots.countDocuments({ date });
+  const plan = await (await weekSchedules()).findOne({ _id: mondayOf(date) });
+  // A week with no plan yet is filled from the fixed schedule when it is next read.
+  if (plan) await saveWeekSchedule(date, cleanSchedule(plan.rows), { custom: plan.custom !== false });
+  else await fillWeeksFromMaster(date);
+  return (await slots.countDocuments({ date })) - before;
+}
+
+/** Adds a holiday and closes that day. */
+export async function addHoliday(date: unknown, reason: unknown): Promise<HolidayChange> {
+  const holiday = cleanHoliday(date, reason);
+  const collection = await holidaysCollection();
+  try {
+    await collection.insertOne({ _id: holiday.date, reason: holiday.reason, createdAt: new Date(), updatedAt: new Date() });
+  } catch (error) {
+    if ((error as { code?: number }).code === 11000) {
+      throw new HolidayInputError(`${formatShort(holiday.date)} is already a holiday`);
+    }
+    throw error;
+  }
+  return { holiday, reopened: 0, ...(await closeDay(holiday.date)) };
+}
+
+/** Changes a holiday's reason, or moves it to another day (that day closes, the old one opens). */
+export async function updateHoliday(oldDate: string, date: unknown, reason: unknown): Promise<HolidayChange> {
+  const collection = await holidaysCollection();
+  const current = await collection.findOne({ _id: oldDate });
+  if (!current) throw new HolidayInputError("That holiday is no longer on the list");
+  const holiday = cleanHoliday(date, reason);
+  if (holiday.date === oldDate) {
+    await collection.updateOne({ _id: oldDate }, { $set: { reason: holiday.reason, updatedAt: new Date() } });
+    return { holiday, closed: 0, reopened: 0, keptBooked: [] };
+  }
+  try {
+    await collection.insertOne({ _id: holiday.date, reason: holiday.reason, createdAt: current.createdAt, updatedAt: new Date() });
+  } catch (error) {
+    if ((error as { code?: number }).code === 11000) {
+      throw new HolidayInputError(`${formatShort(holiday.date)} is already a holiday`);
+    }
+    throw error;
+  }
+  await collection.deleteOne({ _id: oldDate });
+  const closing = await closeDay(holiday.date);
+  return { holiday, ...closing, reopened: await reopenDay(oldDate) };
+}
+
+/** Removes a holiday: that day's times open again from its week plan. */
+export async function deleteHoliday(date: string): Promise<HolidayChange> {
+  const { deletedCount } = await (await holidaysCollection()).deleteOne({ _id: date });
+  if (deletedCount === 0) throw new HolidayInputError("That holiday is no longer on the list");
+  return { holiday: null, closed: 0, keptBooked: [], reopened: await reopenDay(date) };
 }
 
 /* ---------------------------------------------- visit reasons per provider -- */

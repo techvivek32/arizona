@@ -120,6 +120,8 @@ export type SlotDoc = {
   capacity: number;
   booked: number;
   active: boolean;
+  /** Switched off by a holiday (Appointment slots → Holidays); switched back on when it is removed. */
+  holidayClosed?: boolean;
   createdAt: Date;
 };
 

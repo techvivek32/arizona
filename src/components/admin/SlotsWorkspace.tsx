@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { addDays } from "@/lib/availability";
 import type { Slot } from "@/lib/models";
-import type { SlotBooking, WeekSchedule } from "@/lib/repo";
+import type { Holiday, SlotBooking, WeekSchedule } from "@/lib/repo";
+import HolidaysEditor from "./HolidaysEditor";
 import ScheduleEditor from "./ScheduleEditor";
 import SlotsManager from "./SlotsManager";
 
@@ -16,10 +17,12 @@ export default function SlotsWorkspace({
   schedule,
   slots,
   bookedBy,
+  holidays,
 }: {
   schedule: WeekSchedule;
   slots: Slot[];
   bookedBy: Record<string, SlotBooking[]>;
+  holidays: Holiday[];
 }) {
   const [week, setWeek] = useState(schedule.week);
   const [reloadKey, setReloadKey] = useState(0);
@@ -58,6 +61,19 @@ export default function SlotsWorkspace({
           reloadKey={reloadKey}
           onSlotsChanged={() => setPlanKey((value) => value + 1)}
         />
+      </section>
+
+      <section aria-labelledby="holidays-title" className="mt-10">
+        <h2 id="holidays-title" className="font-display text-[1.35rem] font-semibold">
+          3 · Holidays
+        </h2>
+        <p className="mt-0.5 max-w-[75ch] text-[14px] text-plum-soft">
+          Days the office is closed. Pick a date and a reason: every time that day closes, for every
+          provider at both offices, and the week plan won&apos;t open it again. Booked appointments
+          are kept and listed so you can call those patients. Delete the holiday to open the day
+          again.
+        </p>
+        <HolidaysEditor initial={holidays} onChanged={() => setReloadKey((value) => value + 1)} />
       </section>
     </>
   );
