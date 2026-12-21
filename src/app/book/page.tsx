@@ -85,13 +85,16 @@ export default async function BookPage({
         initialReschedule={reschedule}
       >
         <div lang={lang} className="min-h-screen bg-cream text-ink">
-          <div className="mx-auto max-w-6xl px-5 py-8 lg:px-8 lg:py-12">
+          {/* Phones (max-sm) get a tighter header so the first open times show
+              on the first screen — most visitors from ads arrive here on a phone. */}
+          <div className="mx-auto max-w-6xl px-5 py-8 max-sm:py-5 lg:px-8 lg:py-12">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <Link
                 href="/"
                 className="focus-ring text-[15px] font-medium text-ink-soft link-underline"
               >
-                ← {practice.name}
+                ← <span className="sm:hidden">{tr.backHome}</span>
+                <span className="max-sm:hidden">{practice.name}</span>
               </Link>
               <LanguageToggle />
             </div>
@@ -105,25 +108,28 @@ export default async function BookPage({
               </p>
             )}
 
-            <div className="mt-6">
-              <div className="flex gap-5">
+            <div className="mt-6 max-sm:mt-4">
+              <div className="flex gap-5 max-sm:gap-4">
                   <Image
                     src="/logo.png"
                     alt={practice.photoAlt}
                     width={120}
                     height={120}
                     preload
-                    className="h-24 w-24 shrink-0 rounded-xl border border-line bg-white object-contain p-1.5"
+                    className="h-24 w-24 shrink-0 rounded-xl border border-line bg-white object-contain p-1.5 max-sm:h-16 max-sm:w-16 max-sm:p-1"
                   />
-                  <div className="pt-1">
-                    <h1 className="text-[30px] font-bold leading-tight tracking-tight">
+                  <div className="pt-1 max-sm:pt-0">
+                    <h1 className="text-[30px] font-bold leading-tight tracking-tight max-sm:text-[22px]">
                       {practice.name}
                     </h1>
-                    <p className="mt-1 text-[16px] font-medium text-ink-soft">
+                    <p className="mt-1 text-[16px] font-medium text-ink-soft max-sm:mt-0.5 max-sm:text-[15px]">
                       {practice.specialty}
                     </p>
-                    <p className="mt-0.5 text-[16px] text-ink-soft">{practice.addressLine}</p>
-                    <p className="mt-2 text-[15px] font-medium text-teal">{tr.bookSubtitle}</p>
+                    {/* Phones: each office's address is one tap away in the tabs below. */}
+                    <p className="mt-0.5 text-[16px] text-ink-soft max-sm:hidden">{practice.addressLine}</p>
+                    <p className="mt-2 text-[15px] font-medium text-teal max-sm:mt-1 max-sm:text-[14px]">
+                      {tr.bookSubtitle}
+                    </p>
                   </div>
                 </div>
             </div>

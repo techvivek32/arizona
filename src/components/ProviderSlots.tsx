@@ -80,11 +80,17 @@ export default function ProviderSlots({ hours }: { hours: OfficeHours | null }) 
         );
 
   return (
-    <section aria-labelledby="providers-title" className="mt-12">
-      <h2 id="providers-title" className="text-[26px] font-bold leading-tight tracking-tight">
+    // max-sm: phones get tighter spacing so the first open times fit on the
+    // first screen, above the cookie notice.
+    <section aria-labelledby="providers-title" className="mt-12 max-sm:mt-6">
+      <h2
+        id="providers-title"
+        className="text-[26px] font-bold leading-tight tracking-tight max-sm:text-[22px]"
+      >
         {tr.providersTitle}
       </h2>
-      <p className="mt-1 text-[15px] text-ink-soft">{tr.providersSub}</p>
+      {/* Phones skip it: the "Pick a time" line just above says the same. */}
+      <p className="mt-1 text-[15px] text-ink-soft max-sm:hidden">{tr.providersSub}</p>
 
       <OfficeTabs
         value={officeId}
@@ -101,7 +107,7 @@ export default function ProviderSlots({ hours }: { hours: OfficeHours | null }) 
 
       {error && <p className="mt-3 text-[14px] text-muted">{error}</p>}
 
-      <div className="mt-5 space-y-4">
+      <div className="mt-5 space-y-4 max-sm:mt-4">
         {officeId !== "any" && days !== null && shown.length === 0 && (
           <p className="rounded-card border border-line-strong bg-white p-5 text-[15px] text-ink-soft">
             {tr.noOpeningsOffice}
@@ -132,7 +138,12 @@ function OfficeTabs({
     ...getOffices().map((office) => ({ id: office.id, title: office.name, sub: office.area })),
   ];
   return (
-    <div role="radiogroup" aria-label={tr.chooseOffice} className="mt-5 flex flex-wrap gap-2">
+    // Phones: all three side by side in one row instead of wrapping onto two.
+    <div
+      role="radiogroup"
+      aria-label={tr.chooseOffice}
+      className="mt-5 flex flex-wrap gap-2 max-sm:mt-3 max-sm:grid max-sm:grid-cols-3"
+    >
       {options.map((option) => {
         const active = value === option.id;
         return (
@@ -142,14 +153,18 @@ function OfficeTabs({
             role="radio"
             aria-checked={active}
             onClick={() => onChange(option.id)}
-            className={`focus-ring min-w-40 rounded-xl border px-4 py-2.5 text-left transition ${
+            className={`focus-ring min-w-40 rounded-xl border px-4 py-2.5 text-left transition max-sm:min-w-0 max-sm:px-2.5 max-sm:py-2 ${
               active
                 ? "border-ink bg-cream-deep"
                 : "border-line-strong bg-white hover:border-ink/40"
             }`}
           >
-            <span className="block text-[15px] font-semibold">{option.title}</span>
-            <span className="block text-[13px] text-ink-soft">{option.sub}</span>
+            <span className="block text-[15px] font-semibold max-sm:text-[14px] max-sm:leading-tight">
+              {option.title}
+            </span>
+            <span className="block text-[13px] text-ink-soft max-sm:mt-0.5 max-sm:text-[12px] max-sm:leading-tight">
+              {option.sub}
+            </span>
           </button>
         );
       })}
@@ -222,11 +237,11 @@ function ProviderCard({ provider, days }: { provider: Provider; days: DayAvailab
     strip.current?.scrollBy({ left: direction * 3 * 112, behavior: "smooth" });
 
   return (
-    <article className="rounded-card border border-line-strong bg-white p-5 shadow-[0_2px_0_rgba(18,16,12,0.04)] sm:p-6">
-      <div className="grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-7">
+    <article className="rounded-card border border-line-strong bg-white p-5 shadow-[0_2px_0_rgba(18,16,12,0.04)] max-sm:p-4 sm:p-6">
+      <div className="grid gap-5 max-sm:gap-4 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-7">
         {/* ---------------------------------------------------- profile -- */}
         <div className="flex gap-4 lg:flex-col">
-          <ProviderAvatar provider={provider} size="md" />
+          <ProviderAvatar provider={provider} size="card" />
           <div className="min-w-0">
             <h3 className="text-[19px] font-bold leading-tight tracking-tight">{provider.name}</h3>
             <p className="mt-0.5 text-[15px] text-ink-soft">{provider.cred}</p>
@@ -251,12 +266,14 @@ function ProviderCard({ provider, days }: { provider: Provider; days: DayAvailab
             <p className="mt-1.5 text-[14px] text-ink-soft">
               {tr.speaks} {languages}
             </p>
+            {/* Phones skip this line: each day's office is printed under its date. */}
             {offices.length > 0 && (
-              <p className="mt-0.5 text-[14px] text-ink-soft">{offices.join(" · ")}</p>
+              <p className="mt-0.5 text-[14px] text-ink-soft max-sm:hidden">{offices.join(" · ")}</p>
             )}
+            {/* Phones skip the profile link so the open times fit on the first screen. */}
             <a
               href={`/about#provider-${provider.id}`}
-              className="focus-ring mt-2 inline-block text-[14px] font-medium link-underline"
+              className="focus-ring mt-2 inline-block text-[14px] font-medium link-underline max-sm:hidden"
             >
               {tr.viewProfile}
             </a>

@@ -203,30 +203,32 @@ function TrackingNotice({ onChoose }: { onChoose: (value: Consent) => void }) {
       aria-label="Cookie notice"
       className="fixed inset-x-0 bottom-0 z-50 border-t border-mist bg-white shadow-[0_-8px_28px_-18px_rgba(44,32,38,0.45)]"
     >
-      <div className="mx-auto flex max-w-[1120px] flex-col gap-4 px-[clamp(15px,4vw,40px)] py-4 min-[860px]:flex-row min-[860px]:items-center min-[860px]:justify-between">
-        <p className="max-w-[70ch] text-[0.95rem] text-plum-soft">
+      {/* Phones (max-sm): smaller text and the two buttons side by side, so
+          the notice covers less of the first screen. Same question, same choices. */}
+      <div className="mx-auto flex max-w-[1120px] flex-col gap-4 px-[clamp(15px,4vw,40px)] py-4 max-sm:gap-2.5 max-sm:py-3 min-[860px]:flex-row min-[860px]:items-center min-[860px]:justify-between">
+        <p className="max-w-[70ch] text-[0.95rem] text-plum-soft max-sm:text-[13px] max-sm:leading-snug">
           May we use cookies from Facebook and Google to see whether our ads help people find care?
           Nothing is loaded unless you allow it.{" "}
           <strong className="text-plum">
             We never share your health information, your reason for visit, or your details.
           </strong>{" "}
-          Saying no changes nothing on the site.{" "}
+          <span className="max-sm:hidden">Saying no changes nothing on the site. </span>
           <Link href="/privacy" className="font-semibold text-wine link-underline">
             Read our privacy policy
           </Link>
         </p>
-        <div className="flex shrink-0 gap-2.5 max-[480px]:flex-col">
+        <div className="flex shrink-0 gap-2.5">
           <button
             type="button"
             onClick={() => onChoose("denied")}
-            className="focus-ring rounded-full border-[1.5px] border-wine px-5 py-2.5 text-[15px] font-semibold text-wine transition hover:bg-wine hover:text-white"
+            className="focus-ring rounded-full border-[1.5px] border-wine px-5 py-2.5 text-[15px] font-semibold text-wine transition hover:bg-wine hover:text-white max-sm:flex-1 max-sm:py-2 max-sm:text-[14px]"
           >
             No thanks
           </button>
           <button
             type="button"
             onClick={() => onChoose("granted")}
-            className="focus-ring rounded-full bg-wine px-5 py-2.5 text-[15px] font-semibold text-white transition hover:bg-wine-deep"
+            className="focus-ring rounded-full bg-wine px-5 py-2.5 text-[15px] font-semibold text-white transition hover:bg-wine-deep max-sm:flex-1 max-sm:py-2 max-sm:text-[14px]"
           >
             Allow
           </button>

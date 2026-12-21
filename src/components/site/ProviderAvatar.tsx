@@ -6,6 +6,8 @@ const SIZES = {
   xs: { box: "h-9 w-9 text-[0.8rem]", px: 36 },
   sm: { box: "h-14 w-14 text-[1.15rem]", px: 56 },
   md: { box: "h-24 w-24 text-[2rem]", px: 96 },
+  // /book provider cards: md, but smaller on phones so the times sit higher.
+  card: { box: "h-24 w-24 text-[2rem] max-sm:h-16 max-sm:w-16 max-sm:text-[1.5rem]", px: 96 },
   lg: { box: "h-28 w-28 text-[2.4rem]", px: 112 },
 };
 

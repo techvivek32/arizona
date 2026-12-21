@@ -26,6 +26,7 @@ const en = {
   // booking card
   bookTitle: "Book an appointment",
   bookSubtitle: "Pick a time — no account needed to look.",
+  backHome: "Home",
   schedulingDetails: "Scheduling details",
   visitReason: "Visit reason",
   popularReasons: "Popular visit reasons",
@@ -367,6 +368,7 @@ const es: Dict = {
 
   bookTitle: "Reserve una cita",
   bookSubtitle: "Elija un horario — no necesita una cuenta para ver.",
+  backHome: "Inicio",
   schedulingDetails: "Detalles de la cita",
   visitReason: "Motivo de la consulta",
   popularReasons: "Motivos más comunes",
