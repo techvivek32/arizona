@@ -3,80 +3,42 @@
 import { usePanel } from "./panel-context";
 import { insuranceLabel } from "@/lib/practice";
 import { adSourceLabel } from "@/lib/ad-source";
-import { getAllProviders } from "@/lib/providers";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { timeToMinutes, type Booking } from "@/lib/models";
-import { DateInput } from "@/components/form-fields";
+import type { Booking } from "@/lib/models";
 import { formatShort } from "@/lib/availability";
-import { getOffices } from "@/lib/site-content";
 import { arizonaTodayIso, officeById, shortProviderName } from "@/lib/scheduling";
 import BookForPatient from "./BookForPatient";
-import { FIELD, Notice, StatusBadge } from "./ui";
+import {
+  adChannels,
+  byWhen,
+  DateFilters,
+  filterBookings,
+  MatchCount,
+  SearchAndSelects,
+  StatusPills,
+  statusCounts,
+  useBookingFilters,
+  type StatusFilter,
+} from "./booking-filters";
+import { Notice, StatusBadge } from "./ui";
 
 /** Confirmed shows by default; a cancelled booking moves to Cancelled. */
-type Filter = "confirmed" | "upcoming" | "cancelled";
-const FILTERS: Filter[] = ["confirmed", "upcoming", "cancelled"];
-
-/** Earliest first: by date, then by time of day ("10:00 am" before "12:00 pm"). */
-function byWhen(a: Booking, b: Booking): number {
-  if (a.date !== b.date) return a.date < b.date ? -1 : 1;
-  return timeToMinutes(a.time) - timeToMinutes(b.time);
-}
+const FILTERS: StatusFilter[] = ["confirmed", "upcoming", "cancelled"];
 
 export default function BookingsTable({ initial }: { initial: Booking[] }) {
   const panel = usePanel();
   const [bookings, setBookings] = useState(initial);
-  const [filter, setFilter] = useState<Filter>("confirmed");
-  // One day, or a From–To range (either end may be left open).
-  const [day, setDay] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [query, setQuery] = useState("");
-  const [office, setOffice] = useState("all");
-  const [provider, setProvider] = useState("all");
-  // "all", "ads" (any ad), "none" (no ad), or one channel such as "meta".
-  const [source, setSource] = useState("all");
+  const [filters, update] = useBookingFilters("confirmed");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
 
   const todayIso = arizonaTodayIso();
 
-  const rows = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    return bookings.filter((booking) => {
-      if (filter === "cancelled" ? booking.status !== "cancelled" : booking.status !== "confirmed") return false;
-      if (filter === "upcoming" && booking.date < todayIso) return false;
-      if (day && booking.date !== day) return false;
-      if (!day && from && booking.date < from) return false;
-      if (!day && to && booking.date > to) return false;
-      if (office !== "all" && booking.officeId !== office) return false;
-      if (provider !== "all" && booking.providerId !== provider) return false;
-      if (source === "ads" && !booking.source) return false;
-      if (source === "none" && booking.source) return false;
-      if (!["all", "ads", "none"].includes(source) && booking.source?.channel !== source) return false;
-      if (!term) return true;
-      const haystack =
-        `${booking.patient.firstName} ${booking.patient.lastName} ${booking.patient.email} ${booking.patient.phone ?? ""} ${booking.reason} ${booking.date} ${shortProviderName(booking.providerId)} ${officeById(booking.officeId)?.area ?? ""} ${booking.source ? `${adSourceLabel(booking.source)} ${booking.source.campaign ?? ""}` : ""}`.toLowerCase();
-      return haystack.includes(term);
-    }).sort(byWhen);
-  }, [bookings, filter, query, todayIso, office, provider, day, from, to, source]);
-
-  // Channels that actually brought bookings, for the Source filter.
-  const channels = useMemo(
-    () => [...new Set(bookings.flatMap((booking) => (booking.source ? [booking.source.channel] : [])))].sort(),
-    [bookings],
-  );
-
-  const counts = useMemo(
-    () => ({
-      confirmed: bookings.filter((booking) => booking.status === "confirmed").length,
-      upcoming: bookings.filter((booking) => booking.status === "confirmed" && booking.date >= todayIso).length,
-      cancelled: bookings.filter((booking) => booking.status === "cancelled").length,
-    }),
-    [bookings, todayIso],
-  );
+  const rows = useMemo(() => filterBookings(bookings, filters, todayIso).sort(byWhen), [bookings, filters, todayIso]);
+  const channels = useMemo(() => adChannels(bookings), [bookings]);
+  const counts = useMemo(() => statusCounts(bookings, todayIso), [bookings, todayIso]);
 
   async function patchStatus(id: string, status: "confirmed" | "cancelled") {
     if (
@@ -136,76 +98,9 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
   return (
     <div className="mt-6">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex flex-wrap gap-1.5">
-          {FILTERS.map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => setFilter(option)}
-              className={`focus-ring rounded-full px-3.5 py-1.5 text-[14px] font-semibold capitalize transition ${
-                filter === option
-                  ? "bg-wine text-white"
-                  : "border border-line-strong bg-white hover:bg-shell"
-              }`}
-            >
-              {option} <span className="font-normal opacity-80">({counts[option]})</span>
-            </button>
-          ))}
-        </div>
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search name, email, reason or date"
-          className={`${FIELD} sm:max-w-xs`}
-        />
-        <select
-          aria-label="Office"
-          value={office}
-          onChange={(event) => setOffice(event.target.value)}
-          className={`${FIELD} w-auto!`}
-        >
-          <option value="all">Both offices</option>
-          {getOffices().map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.area}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Provider"
-          value={provider}
-          onChange={(event) => setProvider(event.target.value)}
-          className={`${FIELD} w-auto!`}
-        >
-          <option value="all">All providers</option>
-          {getAllProviders().map((item) => (
-            <option key={item.id} value={item.id}>
-              {shortProviderName(item.id)}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Where the booking came from"
-          value={source}
-          onChange={(event) => setSource(event.target.value)}
-          className={`${FIELD} w-auto!`}
-        >
-          <option value="all">All sources</option>
-          <option value="ads">From any ad</option>
-          {channels.map((channel) => (
-            <option key={channel} value={channel}>
-              {adSourceLabel({ channel })}
-            </option>
-          ))}
-          {!channels.includes("meta") && <option value="meta">Meta ad</option>}
-          <option value="none">Not from an ad</option>
-        </select>
-        <span className="text-[14px] text-plum-soft">
-          {rows.length} of {bookings.length}
-          {source !== "all" && rows.length > 0 && (
-            <> · {rows.filter((booking) => booking.patientType === "new").length} new patients</>
-          )}
-        </span>
+        <StatusPills options={FILTERS} filters={filters} update={update} counts={counts} />
+        <SearchAndSelects filters={filters} update={update} channels={channels} />
+        <MatchCount rows={rows} total={bookings.length} filters={filters} />
         <div className="ml-auto">
           <BookForPatient
             onBooked={(booking, emailed) => {
@@ -221,72 +116,7 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-end gap-3 text-[13px]">
-        <label className="flex flex-col gap-1 font-semibold text-plum-soft">
-          Date
-          <DateInput
-            aria-label="Bookings on this date"
-            value={day}
-            onChange={(event) => {
-              setDay(event.target.value);
-              setFrom("");
-              setTo("");
-            }}
-            className={`${FIELD} w-auto! py-1.5!`}
-          />
-        </label>
-        <span className="pb-2.5 text-plum-soft">or</span>
-        <label className="flex flex-col gap-1 font-semibold text-plum-soft">
-          From
-          <DateInput
-            aria-label="Bookings from this date"
-            value={from}
-            max={to || undefined}
-            onChange={(event) => {
-              setFrom(event.target.value);
-              setDay("");
-            }}
-            className={`${FIELD} w-auto! py-1.5!`}
-          />
-        </label>
-        <label className="flex flex-col gap-1 font-semibold text-plum-soft">
-          To
-          <DateInput
-            aria-label="Bookings up to this date"
-            value={to}
-            min={from || undefined}
-            onChange={(event) => {
-              setTo(event.target.value);
-              setDay("");
-            }}
-            className={`${FIELD} w-auto! py-1.5!`}
-          />
-        </label>
-        <button
-          type="button"
-          onClick={() => {
-            setDay(todayIso);
-            setFrom("");
-            setTo("");
-          }}
-          className="focus-ring mb-0.5 rounded-full border border-line-strong bg-white px-3 py-1.5 font-semibold hover:bg-shell"
-        >
-          Today
-        </button>
-        {(day || from || to) && (
-          <button
-            type="button"
-            onClick={() => {
-              setDay("");
-              setFrom("");
-              setTo("");
-            }}
-            className="focus-ring mb-0.5 rounded-full px-3 py-1.5 font-semibold text-wine hover:bg-wine-soft"
-          >
-            Clear dates
-          </button>
-        )}
-      </div>
+      <DateFilters filters={filters} update={update} todayIso={todayIso} />
 
       <Notice tone="error">{error}</Notice>
       <Notice tone="ok">{ok}</Notice>

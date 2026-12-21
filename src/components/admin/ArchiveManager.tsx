@@ -2,20 +2,37 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { adSourceLabel } from "@/lib/ad-source";
 import { formatShort } from "@/lib/availability";
 import { shortDate } from "@/lib/format";
 import type { Booking } from "@/lib/models";
 import type { ArchivedPatient } from "@/lib/repo";
-import { shortProviderName } from "@/lib/scheduling";
-import { BTN_DANGER, BTN_QUIET, Notice, StatusBadge } from "./ui";
+import { arizonaTodayIso, officeById, shortProviderName } from "@/lib/scheduling";
+import {
+  adChannels,
+  byWhen,
+  DateFilters,
+  filterBookings,
+  MatchCount,
+  SearchAndSelects,
+  StatusPills,
+  statusCounts,
+  useBookingFilters,
+  type StatusFilter,
+} from "./booking-filters";
+import { BTN_DANGER, BTN_QUIET, FIELD, Notice, StatusBadge } from "./ui";
 
 type Kind = "bookings" | "patients";
 type Action = "restore" | "delete";
+/** The same filters as Admin → Bookings, plus "All": an archive holds both. */
+const STATUSES: StatusFilter[] = ["all", "confirmed", "upcoming", "cancelled"];
 
 /**
  * Admin → Archive. Deleted bookings and patients wait here: tick some, then
  * restore them or delete them for good (after a confirmation). The dashboard
- * keeps counting them either way.
+ * keeps counting them either way. Bookings have the same filters as
+ * Admin → Bookings; ticking and the actions only ever touch the rows the
+ * filters show, so nothing hidden is restored or deleted by accident.
  */
 export default function ArchiveManager({ bookings: initialBookings, patients: initialPatients }: { bookings: Booking[]; patients: ArchivedPatient[] }) {
   const [kind, setKind] = useState<Kind>("bookings");
@@ -26,11 +43,33 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
+  const [filters, update] = useBookingFilters("all");
+  const [sort, setSort] = useState<"archived" | "appointment">("archived");
+  const [patientQuery, setPatientQuery] = useState("");
 
-  const rows = kind === "bookings" ? bookings : patients;
-  const ids = useMemo(() => rows.map((row) => row.id), [rows]);
-  const allSelected = ids.length > 0 && ids.every((id) => selected.has(id));
-  const count = selected.size;
+  const todayIso = arizonaTodayIso();
+  const bookingRows = useMemo(() => {
+    const matched = filterBookings(bookings, filters, todayIso);
+    // The server sends them most recently archived first.
+    return sort === "appointment" ? matched.sort(byWhen) : matched;
+  }, [bookings, filters, todayIso, sort]);
+  const patientRows = useMemo(() => {
+    const term = patientQuery.trim().toLowerCase();
+    if (!term) return patients;
+    return patients.filter((patient) => `${patient.name} ${patient.email}`.toLowerCase().includes(term));
+  }, [patients, patientQuery]);
+  const channels = useMemo(() => adChannels(bookings), [bookings]);
+  const counts = useMemo(() => statusCounts(bookings, todayIso), [bookings, todayIso]);
+
+  // Only rows on screen count as ticked, so a filter can't hide a ticked row
+  // that Restore or Delete would then still act on.
+  const ids = useMemo(
+    () => (kind === "bookings" ? bookingRows : patientRows).map((row) => row.id),
+    [kind, bookingRows, patientRows],
+  );
+  const chosen = ids.filter((id) => selected.has(id));
+  const allSelected = ids.length > 0 && chosen.length === ids.length;
+  const count = chosen.length;
   const noun = kind === "bookings" ? (count === 1 ? "booking" : "bookings") : count === 1 ? "patient" : "patients";
 
   const switchTo = (next: Kind) => {
@@ -58,7 +97,6 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
   }, [confirming, busy]);
 
   async function run(action: Action) {
-    const chosen = [...selected];
     if (!chosen.length) return;
     setBusy(true);
     setError("");
@@ -131,6 +169,39 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
         </div>
       </div>
 
+      {kind === "bookings" ? (
+        <>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <StatusPills options={STATUSES} filters={filters} update={update} counts={counts} />
+            <SearchAndSelects filters={filters} update={update} channels={channels} />
+            <select
+              aria-label="Sort"
+              value={sort}
+              onChange={(event) => setSort(event.target.value as "archived" | "appointment")}
+              className={`${FIELD} w-auto!`}
+            >
+              <option value="archived">Recently archived first</option>
+              <option value="appointment">By appointment date</option>
+            </select>
+            <MatchCount rows={bookingRows} total={bookings.length} filters={filters} />
+          </div>
+          <DateFilters filters={filters} update={update} todayIso={todayIso} />
+        </>
+      ) : (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <input
+            value={patientQuery}
+            onChange={(event) => setPatientQuery(event.target.value)}
+            placeholder="Search name or email"
+            aria-label="Search patients"
+            className={`${FIELD} sm:max-w-xs`}
+          />
+          <span className="text-[14px] text-plum-soft">
+            {patientRows.length} of {patients.length}
+          </span>
+        </div>
+      )}
+
       {!confirming && (
         <>
           <Notice tone="error">{error}</Notice>
@@ -138,19 +209,25 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
         </>
       )}
 
-      {rows.length === 0 ? (
+      {ids.length === 0 ? (
         <p className="mt-4 rounded-2xl border border-mist bg-white p-6 text-plum-soft">
-          {kind === "bookings" ? "No archived bookings." : "No archived patients."}
+          {kind === "bookings"
+            ? bookings.length
+              ? "No archived bookings match these filters."
+              : "No archived bookings."
+            : patients.length
+              ? "No archived patients match this search."
+              : "No archived patients."}
         </p>
       ) : (
         <div className="mt-4 overflow-x-auto rounded-2xl border border-mist bg-white">
-          <table className="w-full min-w-[720px] text-left text-[14px]">
+          <table className="w-full min-w-[920px] text-left text-[14px]">
             <thead className="border-b border-mist bg-shell text-[12px] font-semibold uppercase tracking-wide text-plum-soft">
               <tr>
                 <th className="w-12 px-4 py-3">
                   <input
                     type="checkbox"
-                    aria-label={`Select all ${kind}`}
+                    aria-label={`Select all ${kind} shown`}
                     checked={allSelected}
                     onChange={() => setSelected(allSelected ? new Set() : new Set(ids))}
                     className="h-4 w-4 accent-[#7c2c3e]"
@@ -160,7 +237,7 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
                   <>
                     <th className="px-3 py-3">Patient</th>
                     <th className="px-3 py-3">Appointment</th>
-                    <th className="px-3 py-3">Provider</th>
+                    <th className="px-3 py-3">Visit</th>
                     <th className="px-3 py-3">Status</th>
                   </>
                 ) : (
@@ -178,7 +255,7 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
             </thead>
             <tbody className="divide-y divide-mist">
               {kind === "bookings"
-                ? bookings.map((booking) => (
+                ? bookingRows.map((booking) => (
                     <tr key={booking.id} className={selected.has(booking.id) ? "bg-wine-soft/40" : undefined}>
                       <td className="px-4 py-3">
                         <input
@@ -191,14 +268,34 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
                       </td>
                       <td className="px-3 py-3 font-semibold text-plum">
                         {booking.patient.firstName} {booking.patient.lastName}
+                        {booking.patientType === "new" && (
+                          <span className="ml-1.5 rounded bg-wine-soft px-1 py-0.5 align-middle text-[10px] font-bold uppercase text-wine-deep">
+                            New
+                          </span>
+                        )}
                         <span className="block text-[13px] font-normal text-plum-soft">{booking.patient.email}</span>
+                        {booking.patient.phone && (
+                          <span className="block text-[12px] font-normal text-plum-soft">{booking.patient.phone}</span>
+                        )}
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="whitespace-nowrap px-3 py-3">
                         {formatShort(booking.date)} · {booking.time}
+                        <span className="block text-[12px] text-plum-soft">
+                          {booking.providerId ? shortProviderName(booking.providerId) : "—"} ·{" "}
+                          {officeById(booking.officeId)?.area ?? "—"}
+                        </span>
                       </td>
-                      <td className="px-3 py-3">{booking.providerId ? shortProviderName(booking.providerId) : "—"}</td>
+                      <td className="px-3 py-3">{booking.reason}</td>
                       <td className="px-3 py-3">
                         <StatusBadge status={booking.status} />
+                        {booking.source && (
+                          <span
+                            className="mt-1.5 block w-fit rounded bg-sage-soft px-1.5 py-0.5 text-[11px] font-semibold text-sage-ink"
+                            title={booking.source.campaign ? `Campaign: ${booking.source.campaign}` : undefined}
+                          >
+                            {adSourceLabel(booking.source)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-plum-soft">
                         {shortDate(booking.archivedAt ?? "")}
@@ -211,7 +308,7 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
                       </td>
                     </tr>
                   ))
-                : patients.map((patient) => (
+                : patientRows.map((patient) => (
                     <tr key={patient.id} className={selected.has(patient.id) ? "bg-wine-soft/40" : undefined}>
                       <td className="px-4 py-3">
                         <input
