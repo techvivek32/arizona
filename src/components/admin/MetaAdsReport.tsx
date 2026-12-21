@@ -74,7 +74,7 @@ export default function MetaAdsReport({ bookings }: { bookings: Booking[] }) {
               value={spent}
               onChange={(event) => setSpent(event.target.value)}
               placeholder="e.g. 210"
-              className={`${FIELD} mt-1.5 max-w-[12rem]`}
+              className={`${FIELD} mt-1.5 block max-w-[12rem]`}
             />
           </label>
           <p className="mt-1.5 text-[12px] text-plum-soft">
