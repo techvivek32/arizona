@@ -5,6 +5,26 @@ import path from "node:path";
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** A 1×1 PNG — a real picture, since the server checks a photo's own bytes. */
+export const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  "base64",
+);
+export const TEST_ADDRESS = { street: "4700 N 51st Ave", unit: "Apt 5", city: "Phoenix", state: "AZ", zip: "85031" };
+
+/**
+ * What the booking form sends (POST /api/bookings): the details as JSON in
+ * "data" plus a photo ID. A test home address is added when the patient has
+ * none. `photo: false` leaves the photo out; `photo` can also be a Blob.
+ */
+export function bookingForm(body, { photo = true } = {}) {
+  const data = { ...body, patient: { address: TEST_ADDRESS, ...(body.patient ?? {}) } };
+  const form = new FormData();
+  form.set("data", JSON.stringify(data));
+  if (photo) form.set("idPhoto", photo instanceof Blob ? photo : new Blob([TINY_PNG], { type: "image/png" }), "id.png");
+  return form;
+}
+
 /** Collects pass/fail lines; run.mjs prints the total and sets the exit code. */
 export function reporter() {
   const results = [];

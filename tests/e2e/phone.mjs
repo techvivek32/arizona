@@ -1,7 +1,7 @@
 // Booking form: a required mobile phone, Female only. A test booking end to
 // end — the front desk and the doctor see the phone — then it is cancelled.
 import { ObjectId } from "mongodb";
-import { addDays, arizonaToday, jar, mondayOf } from "./lib.mjs";
+import { addDays, arizonaToday, bookingForm, jar, mondayOf, TEST_ADDRESS } from "./lib.mjs";
 
 export async function run({ call, check, db, admin, doctor }) {
   console.log("\n# Mobile phone on bookings");
@@ -30,7 +30,7 @@ export async function run({ call, check, db, admin, doctor }) {
   const slotAt = (time) => slots.find((slot) => slot.time === time && slot.providerId === "denton")?.id;
   const person = { email: patient.email, firstName: "Phone", lastName: "Tester", dob: "1991-04-04", sex: "Female" };
   const book = (patientFields, time = "7:10 am") =>
-    call(P, "POST", "/api/bookings", { slotId: slotAt(time), reason: "OB-GYN Consultation", patientType: "new", insurance: null, patient: { ...person, ...patientFields }, lang: "en" });
+    call(P, "POST", "/api/bookings", bookingForm({ slotId: slotAt(time), reason: "OB-GYN Consultation", patientType: "new", insurance: null, patient: { ...person, ...patientFields }, lang: "en" }));
 
   const refused = await Promise.all([
     book({}),
@@ -42,6 +42,18 @@ export async function run({ call, check, db, admin, doctor }) {
   ]);
   check("no phone, a short or made-up number, a number from another country under the US, or Male is refused", refused.every((r) => r.status === 400), refused.map((r) => r.status).join(","));
 
+  // Home address and a photo ID are required as well.
+  const valid = { slotId: slotAt("7:10 am"), reason: "OB-GYN Consultation", patientType: "new", insurance: null, patient: { ...person, phone: "623 555 0199" }, lang: "en" };
+  const noStreet = await call(P, "POST", "/api/bookings", bookingForm({ ...valid, patient: { ...valid.patient, address: { ...TEST_ADDRESS, street: "" } } }));
+  check("no street address is refused", noStreet.status === 400 && noStreet.data?.field === "address", `${noStreet.status} ${noStreet.text.slice(0, 120)}`);
+  const noZip = await call(P, "POST", "/api/bookings", bookingForm({ ...valid, patient: { ...valid.patient, address: { ...TEST_ADDRESS, zip: "" } } }));
+  check("no ZIP code is refused", noZip.status === 400 && noZip.data?.field === "address");
+  const noPhoto = await call(P, "POST", "/api/bookings", bookingForm(valid, { photo: false }));
+  check("no photo ID is refused", noPhoto.status === 400 && noPhoto.data?.field === "idPhoto", `${noPhoto.status} ${noPhoto.text.slice(0, 120)}`);
+  const notPicture = await call(P, "POST", "/api/bookings", bookingForm(valid, { photo: new Blob(["%PDF-1.4 not a picture at all"], { type: "image/png" }) }));
+  check("a file that isn't a picture is refused as the photo ID", notPicture.status === 400 && notPicture.data?.field === "idPhoto");
+  check("…and none of those took the time", (await db.collection("bookings").countDocuments({ slotId: new ObjectId(slotAt("7:10 am")) })) === 0);
+
   // Arrives from a Facebook ad link first: the booking notes the campaign.
   const landing = await call(P, "GET", "/?utm_source=facebook&utm_medium=paid&utm_campaign=E2E%20Test%20Campaign");
   check("an ad link's campaign is kept in our own cookie", (landing.headers.getSetCookie?.() ?? []).some((c) => c.startsWith("awsp_src=") && /httponly/i.test(c)));
@@ -51,8 +63,16 @@ export async function run({ call, check, db, admin, doctor }) {
   const doc = id ? await db.collection("bookings").findOne({ _id: new ObjectId(id) }) : null;
   check("…saved in one tidy format with the booking", doc?.patient?.phone === "(623) 555-0199" && doc.patient.sex === "Female", JSON.stringify(doc?.patient));
   check("…and it notes the Meta ad campaign it came from", doc?.source?.channel === "meta" && doc.source.campaign === "E2E Test Campaign", JSON.stringify(doc?.source));
+  check("…with the home address", doc?.patient?.address?.street === TEST_ADDRESS.street && doc.patient.address.unit === "Apt 5" && doc.patient.address.zip === "85031", JSON.stringify(doc?.patient?.address));
+  const idFile = doc?.idPhotoId ? await db.collection("intake.files").findOne({ _id: new ObjectId(doc.idPhotoId) }) : null;
+  check("…and the photo ID stored under this booking", idFile?.metadata?.bookingId === id, JSON.stringify(idFile?.metadata));
+  check("the patient's copy of the booking doesn't carry the photo", Boolean(booked.data?.booking) && !("idPhotoId" in booked.data.booking));
 
   const detail = (await call(A, "GET", `/admin/bookings/${id}`)).text.replace(/<!-- -->/g, "");
+  check("the front desk sees the home address and the photo ID on the booking", detail.includes("Home address") && detail.includes("4700 N 51st Ave, Apt 5") && detail.includes(`/api/admin/intake-files/${doc?.idPhotoId}`));
+  check("…and can open the photo", (await call(A, "GET", `/api/admin/intake-files/${doc?.idPhotoId}`)).status === 200);
+  check("…which the doctor of the visit can open too", (await call(D, "GET", `/api/admin/intake-files/${doc?.idPhotoId}`)).status === 200);
+  check("…but a patient can't", (await call(P, "GET", `/api/admin/intake-files/${doc?.idPhotoId}`)).status !== 200);
   check("the front desk sees it on the booking, as a number to call", detail.includes("Mobile phone") && detail.includes("(623) 555-0199") && detail.includes('href="tel:+16235550199"'));
   check("…and in the bookings list", (await call(A, "GET", "/admin/bookings")).text.replace(/<!-- -->/g, "").includes("(623) 555-0199"));
   check("…tagged as a Meta ad there and on the booking page", (await call(A, "GET", "/admin/bookings")).text.includes("Meta ad") && detail.includes("E2E Test Campaign"));

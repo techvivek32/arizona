@@ -14,6 +14,9 @@ import { isEmailVerified } from "@/lib/otp";
 import { sendCancellation, sendConfirmation } from "@/lib/appointment-emails";
 import { clientIp, limited } from "@/lib/rate-limit";
 import { adSourceFromCookies } from "@/lib/ad-source";
+import { BadPhotoError, checkPhoto, copyPhoto, savePhoto } from "@/lib/intake-files";
+import type { Address } from "@/lib/models";
+import { MAX_REQUEST_BYTES } from "@/lib/upload-limits";
 import {
   BookingInPastError,
   cancelBookingById,
@@ -24,6 +27,7 @@ import {
   getSlotProvider,
   markConfirmationSent,
   providersForReason,
+  setBookingIdPhoto,
   SlotUnavailableError,
   userIdByEmail,
 } from "@/lib/repo";
@@ -37,15 +41,49 @@ function str(value: unknown, max = 200): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
+/** The home address from the form, or null when a required part is missing. */
+function cleanAddress(value: unknown): Address | null {
+  const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const street = str(raw.street, 120);
+  const unit = str(raw.unit, 40);
+  const city = str(raw.city, 60);
+  const state = str(raw.state, 30);
+  const zip = str(raw.zip, 12);
+  // US ZIPs ("85031", "85031-1234"), loose enough for a postal code from abroad.
+  if (!street || !city || !state || !/^[A-Za-z0-9][A-Za-z0-9 -]{2,9}$/.test(zip)) return null;
+  return { street, ...(unit ? { unit } : {}), city, state, zip };
+}
+
+/**
+ * The booking form sends multipart: the details as JSON in "data" and the
+ * photo ID in "idPhoto". Plain JSON is still read (then without a photo).
+ */
+async function readBody(request: Request): Promise<{ body: Record<string, unknown>; idPhoto: File | null } | null> {
+  try {
+    if ((request.headers.get("content-type") ?? "").includes("multipart/form-data")) {
+      const form = await request.formData();
+      const body: unknown = JSON.parse(String(form.get("data") ?? ""));
+      if (!body || typeof body !== "object") return null;
+      const file = form.get("idPhoto");
+      return { body: body as Record<string, unknown>, idPhoto: file instanceof File && file.size > 0 ? file : null };
+    }
+    const body: unknown = await request.json();
+    return body && typeof body === "object" ? { body: body as Record<string, unknown>, idPhoto: null } : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(request: Request) {
   const csrf = crossSiteBlocked(request);
   if (csrf) return csrf;
-  let body: Record<string, unknown>;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  // A photo already shrunk in the browser fits well under this.
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_REQUEST_BYTES) {
+    return NextResponse.json({ error: "That photo is too large. Please try another.", field: "idPhoto" }, { status: 413 });
   }
+  const read = await readBody(request);
+  if (!read) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  const { body, idPhoto } = read;
 
   const slotId = str(body.slotId, 40);
   const patient = (body.patient ?? {}) as Record<string, unknown>;
@@ -71,6 +109,14 @@ export async function POST(request: Request) {
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
     return NextResponse.json({ error: "Enter your date of birth" }, { status: 400 });
+  }
+
+  const address = cleanAddress(patient.address);
+  if (!address) {
+    return NextResponse.json(
+      { error: "Enter your home address — street, city, state and ZIP code", field: "address" },
+      { status: 400 },
+    );
   }
 
   const reason = str(body.reason, 120) || "OB-GYN Consultation";
@@ -110,6 +156,21 @@ export async function POST(request: Request) {
         { status: 410 },
       );
     }
+  }
+
+  // A photo ID is required — checked now, saved once the booking exists. A
+  // moved visit may keep the one uploaded with the booking it replaces.
+  if (idPhoto) {
+    try {
+      await checkPhoto(idPhoto);
+    } catch (error) {
+      if (error instanceof BadPhotoError) {
+        return NextResponse.json({ error: error.message, field: "idPhoto" }, { status: 400 });
+      }
+      throw error;
+    }
+  } else if (!moving?.idPhotoId) {
+    return NextResponse.json({ error: "Add a photo of your ID", field: "idPhoto" }, { status: 400 });
   }
 
   // One person can't empty the calendar: a few upcoming visits per address.
@@ -166,10 +227,23 @@ export async function POST(request: Request) {
         dob,
         sex,
         phone,
+        address,
         genderIdentity: str(patient.genderIdentity, 60) || undefined,
         pronouns: str(patient.pronouns, 40) || undefined,
       },
     });
+
+    // The ID photo is filed under the new booking (or copied from the one
+    // being moved). If storing it fails the booking still stands — staff see
+    // "Not uploaded" and can ask at the front desk.
+    try {
+      const photoId = idPhoto
+        ? await savePhoto(idPhoto, booking.id, "booking-id-photo")
+        : await copyPhoto(moving?.idPhotoId, booking.id, "booking-id-photo");
+      if (photoId) await setBookingIdPhoto(booking.id, photoId);
+    } catch (error) {
+      console.error("booking ID photo not saved", booking.id, safeError(error));
+    }
 
     // Server-side truth: this is the only place a booking is provably real.
     // Deliberately sent with no reason, service, patient detail or user id —

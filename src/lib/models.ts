@@ -162,6 +162,16 @@ export type Intake = {
   submittedAt: string;
 };
 
+/** Where the patient lives. */
+export type Address = {
+  street: string;
+  /** Apartment, suite or unit — optional. */
+  unit?: string;
+  city: string;
+  state: string;
+  zip: string;
+};
+
 export type Patient = {
   email: string;
   firstName: string;
@@ -170,9 +180,22 @@ export type Patient = {
   sex: string;
   /** Mobile number for confirming the visit, "(623) 846-7597". Missing on older bookings. */
   phone?: string;
+  /** Residential address, asked on the booking form from Dec 2026. Missing on older bookings. */
+  address?: Address;
   genderIdentity?: string;
   pronouns?: string;
 };
+
+/** "4700 N 51st Ave, Apt 5\nPhoenix, AZ 85031" — for staff pages. */
+export function addressLines(address: Address | null | undefined): string {
+  if (!address) return "";
+  return [
+    [address.street, address.unit].filter(Boolean).join(", "),
+    [address.city, [address.state, address.zip].filter(Boolean).join(" ")].filter(Boolean).join(", "),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 
 export type BookingDoc = {
   _id: ObjectId;
@@ -195,6 +218,12 @@ export type BookingDoc = {
   patientType: "new" | "existing";
   insurance: InsuranceChoice | null;
   patient: Patient;
+  /**
+   * The patient's photo ID, uploaded on the booking form (GridFS bucket
+   * "intake", like the check-in photos). Staff only; never sent to the
+   * patient's browser; deleted with the booking when it is erased for good.
+   */
+  idPhotoId?: string | null;
   status: BookingStatus;
   /** Language for patient emails. Absent on older bookings (English). */
   lang?: "en" | "es";
@@ -282,7 +311,9 @@ export function serializeSlot(doc: SlotDoc): Slot {
  * only shown on the check-in page itself and to staff.
  */
 export function patientView(booking: Booking): Booking {
-  const { intake, ...rest } = booking;
+  // The ID photo is only ever shown to staff, so even its id stays behind.
+  const { intake, idPhotoId, ...rest } = booking;
+  void idPhotoId;
   return {
     ...rest,
     // Only submittedAt is set; the other Intake fields are deliberately absent.

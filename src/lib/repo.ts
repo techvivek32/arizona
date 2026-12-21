@@ -2120,6 +2120,12 @@ export async function createBooking(input: NewBooking): Promise<Booking> {
   return serializeBooking(doc);
 }
 
+/** Files the photo ID uploaded on the booking form (saved once the booking exists). */
+export async function setBookingIdPhoto(id: string, photoId: string): Promise<void> {
+  const { bookings } = await collections();
+  await bookings.updateOne({ _id: new ObjectId(id) }, { $set: { idPhotoId: photoId } });
+}
+
 /* -------------------------------------------------------- admin dashboard -- */
 
 export type Dashboard = {
@@ -2552,8 +2558,9 @@ export async function restoreBookings(ids: string[]): Promise<{ restored: string
 
 /**
  * Deleting for good. Everything that identifies the patient is erased — name,
- * contact details, date of birth, reason for visit (and their note), insurance, check-in
- * answers and photos, and the emails sent about it. What stays is what the
+ * contact details, home address, date of birth, reason for visit (and their
+ * note), insurance, the ID photo, check-in answers and photos, and the emails
+ * sent about it. What stays is what the
  * dashboard counts (date, time, provider, office, status, new or existing,
  * how it was booked, whether it had insurance or a check-in), so its numbers
  * don't change. The record then no longer appears anywhere but those counts.
@@ -2575,11 +2582,11 @@ async function purgeBookingDoc(doc: BookingDoc): Promise<boolean> {
         userId: null,
         archivedWithUser: null,
       },
-      $unset: { reasonNote: "" },
+      $unset: { reasonNote: "", idPhotoId: "" },
     },
   );
   if (!before) return false;
-  const photos = [before.intake?.cardFrontId, before.intake?.cardBackId, before.intake?.photoIdId];
+  const photos = [before.idPhotoId, before.intake?.cardFrontId, before.intake?.cardBackId, before.intake?.photoIdId];
   await Promise.all(photos.map((photoId) => deletePhoto(photoId ?? null)));
   const db = await getDb();
   await db.collection("patient_emails").deleteMany({ bookingId: before._id });

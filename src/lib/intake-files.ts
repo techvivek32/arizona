@@ -36,14 +36,33 @@ function looksLikeImage(data: Buffer): boolean {
   return false;
 }
 
-export async function savePhoto(file: File, bookingId: string, kind: string): Promise<string> {
+/** Throws BadPhotoError unless the file is a photo we accept; returns its bytes. */
+export async function checkPhoto(file: File): Promise<Buffer> {
   if (!TYPES.has(file.type)) throw new BadPhotoError("Photos must be JPEG, PNG, WebP or HEIC");
   if (file.size > MAX_BYTES) throw new BadPhotoError("That photo is too large");
   const data = Buffer.from(await file.arrayBuffer());
   if (!looksLikeImage(data)) throw new BadPhotoError("That file isn't a photo");
+  return data;
+}
+
+export async function savePhoto(file: File, bookingId: string, kind: string): Promise<string> {
+  return storePhoto(await checkPhoto(file), file.type, bookingId, kind);
+}
+
+/**
+ * A copy of a stored photo filed under another booking — a rescheduled visit
+ * keeps the ID uploaded with the one it replaced. Null if the original is gone.
+ */
+export async function copyPhoto(id: string | null | undefined, bookingId: string, kind: string): Promise<string | null> {
+  if (!id) return null;
+  const photo = await readPhoto(id);
+  return photo ? storePhoto(photo.data, photo.contentType, bookingId, kind) : null;
+}
+
+async function storePhoto(data: Buffer, contentType: string, bookingId: string, kind: string): Promise<string> {
   const id = new ObjectId();
   const upload = (await bucket()).openUploadStreamWithId(id, `${bookingId}-${kind}`, {
-    metadata: { bookingId, kind, contentType: file.type },
+    metadata: { bookingId, kind, contentType },
   });
   await new Promise<void>((resolve, reject) => {
     upload.once("finish", () => resolve());

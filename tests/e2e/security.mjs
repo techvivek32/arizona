@@ -2,7 +2,7 @@
 // admin pages, sessions, CSRF, reschedule and password hashing.
 import fs from "node:fs";
 import { ObjectId } from "mongodb";
-import { addDays, arizonaToday, codeFor, jar, manageToken, sleep } from "./lib.mjs";
+import { addDays, arizonaToday, bookingForm, codeFor, jar, manageToken, sleep } from "./lib.mjs";
 
 export async function run({ call, check, db, mailDir, admin, doctor, root }) {
   const today = arizonaToday();
@@ -101,14 +101,14 @@ export async function run({ call, check, db, mailDir, admin, doctor, root }) {
     const statuses = [];
     let first = null;
     for (const slot of slots.slice(0, 6)) {
-      const r = await call(p, "POST", "/api/bookings", {
+      const r = await call(p, "POST", "/api/bookings", bookingForm({
         slotId: slot.id,
         reason: "OB-GYN Consultation",
         patientType: "existing",
         insurance: null,
         patient: { email: "someone.else@example.com", firstName: "Priya", lastName: "Yazzie", dob: "1990-01-01", sex: "Female", phone: "(623) 555-0142" },
         lang: "en",
-      });
+      }));
       statuses.push(r.status);
       first ??= r.status === 201 ? r.data.booking : null;
       if (r.status === 429) break;
@@ -210,10 +210,27 @@ export async function run({ call, check, db, mailDir, admin, doctor, root }) {
       lang: "en",
       reschedule: moving.manageToken,
     };
-    const res = await call(p, "POST", "/api/bookings", body);
+    const res = await call(p, "POST", "/api/bookings", bookingForm(body));
     const old = await db.collection("bookings").findOne({ _id: new ObjectId(moving.id) });
     check("new time booked and old one cancelled in one request", res.status === 201 && res.data.moved === true && old.status === "cancelled");
-    check("moving it again is refused before booking", (await call(p, "POST", "/api/bookings", body)).status === 410);
+    check("moving it again is refused before booking", (await call(p, "POST", "/api/bookings", bookingForm(body))).status === 410);
+
+    // The new booking has an ID photo, so moving it once more needs no new upload.
+    const movedId = res.data?.booking?.id;
+    const later = (await call(p, "GET", `/api/availability?start=${today}&days=21`)).data.days
+      .flatMap((d) => d.slots)
+      .find((s) => s.id !== free.id && s.id !== moving.slotId);
+    const second = movedId && later
+      ? await call(p, "POST", "/api/bookings", bookingForm({ ...body, slotId: later.id, reschedule: manageToken(movedId) }, { photo: false }))
+      : { status: 0, data: null };
+    const [before, after] = await Promise.all(
+      [movedId, second.data?.booking?.id].map((id) => (id ? db.collection("bookings").findOne({ _id: new ObjectId(id) }) : null)),
+    );
+    check(
+      "moved again without a new photo, the ID photo comes along (as its own copy)",
+      second.status === 201 && Boolean(before?.idPhotoId) && Boolean(after?.idPhotoId) && after.idPhotoId !== before.idPhotoId,
+      `${second.status}`,
+    );
   }
 
   console.log("\n# Password hashing");

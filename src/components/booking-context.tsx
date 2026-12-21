@@ -1,5 +1,6 @@
 "use client";
 
+import type { Address } from "@/lib/models";
 import type { InsuranceChoice } from "@/lib/practice";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { defaultVisitReason } from "@/lib/practice";
@@ -27,6 +28,9 @@ export type Reschedule = {
   reasonNote?: string;
   insurance?: Insurance;
   patientType?: PatientType;
+  address?: Address;
+  /** The visit being moved has an ID photo, which the new booking keeps. */
+  hasIdPhoto?: boolean;
 } | null;
 
 type BookingState = {

@@ -1,6 +1,6 @@
 // The fixed weekly schedule: weeks follow it, a changed week keeps its
 // changes, booked times survive, extra times added early are kept.
-import { addDays, arizonaToday, jar, mondayOf } from "./lib.mjs";
+import { addDays, arizonaToday, bookingForm, jar, mondayOf } from "./lib.mjs";
 
 const sig = (rows) =>
   JSON.stringify([...rows].map((row) => `${row.weekday}|${row.officeId}|${row.providerId}|${row.times.join(",")}`).sort());
@@ -39,14 +39,14 @@ export async function run({ call, check, admin }) {
   const tue = addDays(next, 1);
   const target = (await slotsOn(tue, "tate")).find((slot) => slot.time === "8:00 am");
   const booked = target
-    ? await call(patient, "POST", "/api/bookings", {
+    ? await call(patient, "POST", "/api/bookings", bookingForm({
         slotId: target.id,
         reason: "OB-GYN Consultation",
         patientType: "existing",
         insurance: null,
         patient: { email: "x@example.com", firstName: "Test", lastName: "Patient", dob: "1992-02-02", sex: "Female", phone: "(623) 555-0142" },
         lang: "en",
-      })
+      }))
     : { status: 0 };
   check("a patient books Kylee next Tuesday 8:00 am", booked.status === 201, `${booked.status}`);
 

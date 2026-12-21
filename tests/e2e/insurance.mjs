@@ -1,7 +1,7 @@
 // Booking with insurance that isn't in our list: the patient types it in, the
 // booking goes through, and staff see it flagged for a coverage check.
 import { ObjectId } from "mongodb";
-import { addDays, arizonaToday, jar, mondayOf } from "./lib.mjs";
+import { addDays, arizonaToday, bookingForm, jar, mondayOf } from "./lib.mjs";
 
 export async function run({ call, check, db, admin }) {
   console.log("\n# Insurance not in the list");
@@ -28,14 +28,14 @@ export async function run({ call, check, db, admin }) {
   const open = (await call(null, "GET", `/api/availability?start=${day}&days=1&provider=denton`)).data.days[0].slots;
   const slot = (time) => open.find((item) => item.time === time && item.providerId === "denton");
   const book = (time, insurance) =>
-    call(P, "POST", "/api/bookings", {
+    call(P, "POST", "/api/bookings", bookingForm({
       slotId: slot(time)?.id,
       reason: "OB-GYN Consultation",
       patientType: "new",
       insurance,
       patient: { email: patient.email, firstName: "Ins", lastName: "Tester", dob: "1990-03-03", sex: "Female", phone: "(623) 555-0142" },
       lang: "en",
-    });
+    }));
 
   const typed = await book("7:30 am", { carrier: "Banner Medicare Advantage\u0007 Dual", plan: "", memberId: "ABC 123-45", unlisted: false });
   check("a patient can book with insurance typed in by hand", typed.status === 201, `${typed.status} ${typed.text.slice(0, 160)}`);

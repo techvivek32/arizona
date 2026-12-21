@@ -6,7 +6,7 @@ import { insuranceLabel } from "@/lib/practice";
 import { adSourceLabel } from "@/lib/ad-source";
 import { formatDob } from "@/lib/dob";
 import { formatLong } from "@/lib/availability";
-import type { Booking } from "@/lib/models";
+import { addressLines, type Booking } from "@/lib/models";
 import { officeById, providerById } from "@/lib/scheduling";
 
 const PREGNANT: Record<string, string> = { yes: "Yes", no: "No", "not-sure": "Not sure" };
@@ -144,6 +144,10 @@ export default function BookingDetail({
               )
             }
           />
+          <Row
+            label="Home address"
+            value={addressLines(p.address) || "Not given — booked before the form asked for an address"}
+          />
           <Row label="Date of birth" value={formatDob(p.dob)} />
           <Row label="Sex" value={p.sex} />
           {p.genderIdentity && <Row label="Gender identity" value={p.genderIdentity} />}
@@ -183,6 +187,9 @@ export default function BookingDetail({
               .join(" · ")}
           />
         </dl>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <Photo id={booking.idPhotoId ?? null} label="Photo ID (from the booking form)" name={`${fileBase}-booking-photo-id`} />
+        </div>
       </section>
 
       <section className="mt-6 rounded-2xl border border-mist bg-white p-6">
@@ -238,7 +245,7 @@ export default function BookingDetail({
                   <Photo id={intake.cardBackId} label="Insurance card — back" name={`${fileBase}-insurance-back`} />
                 </>
               )}
-              <Photo id={intake.photoIdId} label="Photo ID" name={`${fileBase}-photo-id`} />
+              <Photo id={intake.photoIdId} label="Photo ID (check-in)" name={`${fileBase}-photo-id`} />
             </div>
           </>
         )}

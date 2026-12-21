@@ -71,6 +71,8 @@ export default async function BookPage({
         reasonNote: target.reasonNote,
         insurance: target.insurance,
         patientType: target.patientType,
+        address: target.patient.address,
+        hasIdPhoto: Boolean(target.idPhotoId),
       };
     }
   }

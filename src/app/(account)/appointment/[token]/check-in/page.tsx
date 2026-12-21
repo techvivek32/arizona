@@ -29,6 +29,8 @@ export default async function CheckInPage({
   const tr = t(lang);
   const open = booking?.status === "confirmed" && !hasStarted(booking);
   const intake = booking?.intake;
+  // Before a first check-in, start from the home address given when booking.
+  const home = intake ? null : booking?.patient.address;
 
   return (
     <div className="min-h-full bg-ivory">
@@ -49,17 +51,18 @@ export default async function CheckInPage({
               hasInsurance={Boolean(booking.insurance)}
               initial={{
                 phone: intake?.phone ?? "",
-                street: intake?.street ?? "",
-                city: intake?.city ?? "",
-                state: intake?.state ?? "AZ",
-                zip: intake?.zip ?? "",
+                street: intake?.street ?? (home ? [home.street, home.unit].filter(Boolean).join(", ") : ""),
+                city: intake?.city ?? home?.city ?? "",
+                state: intake?.state ?? home?.state ?? "AZ",
+                zip: intake?.zip ?? home?.zip ?? "",
                 emergencyName: intake?.emergencyName ?? "",
                 emergencyPhone: intake?.emergencyPhone ?? "",
                 memberId: intake?.memberId ?? "",
                 groupNumber: intake?.groupNumber ?? "",
                 hasCardFront: Boolean(intake?.cardFrontId),
                 hasCardBack: Boolean(intake?.cardBackId),
-                hasPhotoId: Boolean(intake?.photoIdId),
+                // An ID uploaded with the booking counts as on file here too.
+                hasPhotoId: Boolean(intake?.photoIdId || booking.idPhotoId),
                 submitted: Boolean(intake?.submittedAt),
               }}
             />

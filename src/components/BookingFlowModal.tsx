@@ -39,6 +39,11 @@ import {
   ShieldSmall,
 } from "./icons";
 import { DobInput, PasswordInput } from "./form-fields";
+import PhotoField from "./PhotoField";
+import { MAX_FILE_BYTES, shrinkImage } from "@/lib/upload-limits";
+
+/** Photo formats the office stores (the same list the server accepts). */
+const ID_PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
 
 /** Three calendar weeks, Monday to Sunday, starting with this one. */
 const WINDOW = 21;
@@ -797,6 +802,8 @@ function AboutYouStep({
   // Signed-in patients get their details filled in — still editable.
   const [form, setForm] = useState(() => {
     const [firstName = "", ...restOfName] = (user?.name ?? "").trim().split(/\s+/);
+    // Moving a visit: the address from that booking, still editable.
+    const home = reschedule?.address;
     return {
       email: user?.email ?? "",
       firstName,
@@ -804,12 +811,45 @@ function AboutYouStep({
       dob: "",
       phone: "",
       phoneCountry: DEFAULT_PHONE_COUNTRY as CountryCode,
+      street: home?.street ?? "",
+      unit: home?.unit ?? "",
+      city: home?.city ?? "",
+      state: home?.state ?? "AZ",
+      zip: home?.zip ?? "",
       // A women's practice: Female is the only option, so it starts chosen.
       sex: BOOKING_SEX,
       genderIdentity: "",
       pronouns: "",
     };
   });
+  // The photo ID, already shrunk for upload. Required — unless the visit
+  // being moved has one, which the new booking keeps.
+  const [idPhoto, setIdPhoto] = useState<File | null>(null);
+  const [idMissing, setIdMissing] = useState(false);
+  const idOnFile = Boolean(reschedule?.hasIdPhoto);
+
+  async function chooseIdPhoto(file: File | null) {
+    setIdMissing(false);
+    setError("");
+    if (!file) {
+      setIdPhoto(null);
+      return;
+    }
+    // Big phone photos are redrawn smaller; a format the office can't take
+    // (GIF, AVIF…) is redrawn as JPEG when the browser can read it.
+    const small = await shrinkImage(file, 1600, ID_PHOTO_TYPES.has(file.type) ? undefined : 0);
+    if (!ID_PHOTO_TYPES.has(small.type)) {
+      setIdPhoto(null);
+      setError(tr.idPhotoType);
+      return;
+    }
+    if (small.size > MAX_FILE_BYTES) {
+      setIdPhoto(null);
+      setError(tr.photoTooBig);
+      return;
+    }
+    setIdPhoto(small);
+  }
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -847,24 +887,41 @@ function AboutYouStep({
     // Shared with the server event so Meta deduplicates the pair into one
     // conversion instead of counting the same booking twice.
     const eventId = newEventId();
-    const response = await fetch("/api/bookings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const { street, unit, city, state, zip, ...person } = form;
+    // Multipart: the details as JSON, plus the ID photo.
+    const body = new FormData();
+    body.set(
+      "data",
+      JSON.stringify({
         slotId: picked.slotId,
         reason,
         reasonNote: reasonNote.trim(),
         patientType,
         insurance,
-        patient: form,
+        patient: { ...person, address: { street, unit, city, state, zip } },
         lang,
         eventId,
         // Moving an appointment: the server cancels the old one once this is booked.
         ...(reschedule ? { reschedule: reschedule.token } : {}),
       }),
-    });
-    const data = await response.json();
+    );
+    if (idPhoto) body.set("idPhoto", idPhoto, idPhoto.name);
+    const response = await fetch("/api/bookings", { method: "POST", body });
+    // A request the host refuses as too large has no JSON body.
+    const data = await response.json().catch(() => ({}));
 
+    if (response.status === 413) {
+      setVerifying(false);
+      setError(tr.photoTooBig);
+      return;
+    }
+    // Something on the form itself (address, photo): back to it, with the message.
+    if (response.status === 400 && (data.field === "idPhoto" || data.field === "address")) {
+      setVerifying(false);
+      if (data.field === "idPhoto") setIdMissing(true);
+      setError(data.error ?? tr.saveFailed);
+      return;
+    }
     if (response.status === 409) {
       setError(data.error ?? tr.slotTaken);
       setTimeout(onSlotGone, 1500);
@@ -894,9 +951,14 @@ function AboutYouStep({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    // Same check as the server, before a guest is sent an email code.
+    // Same checks as the server, before a guest is sent an email code.
     if (!cleanPhone(form.phone, form.phoneCountry)) {
       setError(tr.phoneInvalid);
+      return;
+    }
+    if (!idPhoto && !idOnFile) {
+      setIdMissing(true);
+      setError(tr.idPhotoRequired);
       return;
     }
     setBusy(true);
@@ -1017,6 +1079,73 @@ function AboutYouStep({
             </div>
 
             <fieldset>
+              <legend className="mb-1.5 text-[15px] font-semibold">{tr.homeAddress}</legend>
+              <div className="space-y-3">
+                <label className="block">
+                  <span className="mb-1 block text-[14px] text-ink-soft">{tr.street}</span>
+                  <input
+                    required
+                    autoComplete="address-line1"
+                    maxLength={120}
+                    value={form.street}
+                    onChange={(event) => setForm({ ...form, street: event.target.value })}
+                    className={FIELD}
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[14px] text-ink-soft">
+                    {tr.unit} <span className="text-muted">{tr.optional}</span>
+                  </span>
+                  <input
+                    autoComplete="address-line2"
+                    maxLength={40}
+                    value={form.unit}
+                    onChange={(event) => setForm({ ...form, unit: event.target.value })}
+                    className={FIELD}
+                  />
+                </label>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,1fr)_96px_128px]">
+                  <label className="col-span-2 block sm:col-span-1">
+                    <span className="mb-1 block text-[14px] text-ink-soft">{tr.city}</span>
+                    <input
+                      required
+                      autoComplete="address-level2"
+                      maxLength={60}
+                      value={form.city}
+                      onChange={(event) => setForm({ ...form, city: event.target.value })}
+                      className={FIELD}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-[14px] text-ink-soft">{tr.state}</span>
+                    <input
+                      required
+                      autoComplete="address-level1"
+                      maxLength={30}
+                      value={form.state}
+                      onChange={(event) => setForm({ ...form, state: event.target.value })}
+                      className={FIELD}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-[14px] text-ink-soft">{tr.zip}</span>
+                    <input
+                      required
+                      inputMode="numeric"
+                      autoComplete="postal-code"
+                      maxLength={10}
+                      pattern="[A-Za-z0-9][A-Za-z0-9 \-]{2,9}"
+                      title={tr.zip}
+                      value={form.zip}
+                      onChange={(event) => setForm({ ...form, zip: event.target.value })}
+                      className={FIELD}
+                    />
+                  </label>
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset>
               <legend className="mb-1.5 flex items-center gap-1.5 text-[15px] font-semibold">
                 {tr.sex}
                 <InfoIcon className="h-4 w-4 text-muted" />
@@ -1038,6 +1167,16 @@ function AboutYouStep({
                 ))}
               </div>
             </fieldset>
+
+            <PhotoField
+              name="idPhoto"
+              label={tr.idPhotoLabel}
+              hint={idOnFile && !idPhoto ? tr.idPhotoKept : tr.idPhotoHint}
+              hasExisting={idOnFile}
+              chosen={idPhoto}
+              onFile={(file) => void chooseIdPhoto(file)}
+              invalid={idMissing}
+            />
 
             <div>
               <button
