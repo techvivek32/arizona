@@ -148,6 +148,7 @@ export default function BookingDetail({
           {p.genderIdentity && <Row label="Gender identity" value={p.genderIdentity} />}
           {p.pronouns && <Row label="Pronouns" value={p.pronouns} />}
           <Row label="Visit reason" value={booking.reason} />
+          <Row label="Patient's note" value={booking.reasonNote} />
           <Row
             label="Patient type"
             value={booking.patientType === "new" ? "New patient" : "Existing patient"}

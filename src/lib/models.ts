@@ -185,6 +185,13 @@ export type BookingDoc = {
   date: string;
   time: string;
   reason: string;
+  /**
+   * Optional: the patient's own words about the visit, typed under the reason
+   * on the booking form (max 300 characters). Health information — shown to
+   * staff only, never put in emails or ad events, erased when the booking is
+   * deleted for good.
+   */
+  reasonNote?: string;
   patientType: "new" | "existing";
   insurance: InsuranceChoice | null;
   patient: Patient;

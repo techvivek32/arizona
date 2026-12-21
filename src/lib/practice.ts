@@ -140,6 +140,9 @@ export const zocdocReasons: Record<string, readonly string[]> = {
 
 export const defaultVisitReason = "OB-GYN Consultation";
 
+/** Longest optional note a patient can type under the visit reason when booking. */
+export const REASON_NOTE_MAX = 300;
+
 /** The reason to start a provider's form on: the current one if they take it. */
 export function reasonFor(options: readonly string[], current: string): string {
   if (options.includes(current)) return current;

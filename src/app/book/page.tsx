@@ -68,6 +68,7 @@ export default async function BookPage({
           .filter(Boolean)
           .join(" · "),
         reason: target.reason,
+        reasonNote: target.reasonNote,
         insurance: target.insurance,
         patientType: target.patientType,
       };

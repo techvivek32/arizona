@@ -2,7 +2,7 @@ import { safeError } from "@/lib/log";
 import { isEmailAddress } from "@/lib/email-address";
 import { crossSiteBlocked } from "@/lib/csrf";
 import { cleanPhone } from "@/lib/phone";
-import { BOOKING_SEX, cleanInsurance } from "@/lib/practice";
+import { BOOKING_SEX, cleanInsurance, REASON_NOTE_MAX } from "@/lib/practice";
 import { NextResponse } from "next/server";
 import { getUserSession } from "@/lib/auth";
 import { manageToken } from "@/lib/booking-links";
@@ -74,6 +74,9 @@ export async function POST(request: Request) {
   }
 
   const reason = str(body.reason, 120) || "OB-GYN Consultation";
+  // Optional free text under the reason. Stored for staff only — never sent
+  // to Meta, Google or in emails.
+  const reasonNote = str(body.reasonNote, REASON_NOTE_MAX);
 
   const blocked = await limited([
     { key: `booking:ip:${clientIp(request)}`, limit: 20, windowSeconds: 3600 },
@@ -153,6 +156,7 @@ export async function POST(request: Request) {
       // moved appointment keeps the one it was first booked from.
       source: moving ? (moving.source ?? null) : adSourceFromCookies(request.headers.get("cookie")),
       reason,
+      ...(reasonNote ? { reasonNote } : {}),
       patientType: body.patientType === "new" ? "new" : "existing",
       insurance: cleanInsurance(body.insurance),
       patient: {

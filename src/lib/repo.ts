@@ -2053,6 +2053,8 @@ export type NewBooking = {
   via?: "account" | "guest" | "staff";
   source?: { channel: string; campaign?: string; ad?: string } | null;
   reason: string;
+  /** The patient's own words about the visit (optional). */
+  reasonNote?: string;
   patientType: "new" | "existing";
   insurance: { carrier: string; plan: string } | null;
   patient: Patient;
@@ -2097,6 +2099,7 @@ export async function createBooking(input: NewBooking): Promise<Booking> {
     date: slot.date,
     time: slot.time,
     reason: input.reason,
+    ...(input.reasonNote ? { reasonNote: input.reasonNote } : {}),
     patientType: input.patientType,
     insurance: input.insurance,
     patient: input.patient,
@@ -2549,7 +2552,7 @@ export async function restoreBookings(ids: string[]): Promise<{ restored: string
 
 /**
  * Deleting for good. Everything that identifies the patient is erased — name,
- * contact details, date of birth, reason for visit, insurance, check-in
+ * contact details, date of birth, reason for visit (and their note), insurance, check-in
  * answers and photos, and the emails sent about it. What stays is what the
  * dashboard counts (date, time, provider, office, status, new or existing,
  * how it was booked, whether it had insurance or a check-in), so its numbers
@@ -2572,6 +2575,7 @@ async function purgeBookingDoc(doc: BookingDoc): Promise<boolean> {
         userId: null,
         archivedWithUser: null,
       },
+      $unset: { reasonNote: "" },
     },
   );
   if (!before) return false;

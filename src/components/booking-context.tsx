@@ -24,6 +24,7 @@ export type Reschedule = {
   label: string;
   /** Carried over from the visit being moved, so the patient doesn't re-enter them. */
   reason?: string;
+  reasonNote?: string;
   insurance?: Insurance;
   patientType?: PatientType;
 } | null;
@@ -34,6 +35,9 @@ type BookingState = {
   providerReasons: Record<string, readonly string[]>;
   reason: string;
   setReason: (value: string) => void;
+  /** Optional: the patient's own words about the visit, typed under the reason. */
+  reasonNote: string;
+  setReasonNote: (value: string) => void;
   insurance: Insurance;
   setInsurance: (value: Insurance) => void;
   insuranceChosen: boolean;
@@ -98,6 +102,7 @@ export function BookingProvider({
   children: React.ReactNode;
 }) {
   const [reason, setReason] = useState<string>(initialReschedule?.reason ?? defaultVisitReason);
+  const [reasonNote, setReasonNote] = useState<string>(initialReschedule?.reasonNote ?? "");
   const [insurance, setInsuranceState] = useState<Insurance>(initialReschedule?.insurance ?? null);
   const [insuranceChosen, setInsuranceChosen] = useState(
     initialReschedule?.insurance !== undefined,
@@ -132,6 +137,8 @@ export function BookingProvider({
       providerReasons,
       reason,
       setReason,
+      reasonNote,
+      setReasonNote,
       insurance,
       setInsurance: (next: Insurance) => {
         setInsuranceState(next);
@@ -160,6 +167,7 @@ export function BookingProvider({
       todayIso,
       providerReasons,
       reason,
+      reasonNote,
       insurance,
       insuranceChosen,
       patientType,

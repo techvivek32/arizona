@@ -9,7 +9,14 @@ import { useEffect, useRef, useState } from "react";
 import ProviderAvatar from "@/components/site/ProviderAvatar";
 import type { DayAvailability, DaySlot } from "@/lib/availability";
 import { dateBadge, longDate, reasonLabel, shortDate } from "@/lib/i18n";
-import { ALL_VISIT_REASONS, BOOKING_SEX, insuranceLabel, practice, reasonFor } from "@/lib/practice";
+import {
+  ALL_VISIT_REASONS,
+  BOOKING_SEX,
+  insuranceLabel,
+  practice,
+  REASON_NOTE_MAX,
+  reasonFor,
+} from "@/lib/practice";
 import { arizonaTodayIso, mondayOf, officeById, providerById, shortProviderName } from "@/lib/scheduling";
 import { getOffices } from "@/lib/site-content";
 import { newEventId, track } from "./analytics/track";
@@ -622,6 +629,8 @@ function VisitStep({
     providerReasons,
     reason,
     setReason,
+    reasonNote,
+    setReasonNote,
     insurance,
     insuranceChosen,
     openInsurance,
@@ -662,6 +671,21 @@ function VisitStep({
             onChange={setReason}
             options={options}
             withIcon
+          />
+          {/* Optional, in the patient's own words. Staff see it on the booking;
+              it never goes into emails or ad events. */}
+          <label htmlFor="visit-reason-note" className="mb-1.5 mt-3 block text-[15px] font-semibold">
+            {tr.reasonNoteLabel}{" "}
+            <span className="font-normal text-ink-soft">{tr.reasonNoteOptional}</span>
+          </label>
+          <textarea
+            id="visit-reason-note"
+            value={reasonNote}
+            onChange={(event) => setReasonNote(event.target.value)}
+            maxLength={REASON_NOTE_MAX}
+            rows={2}
+            placeholder={tr.reasonNotePlaceholder}
+            className={`${FIELD} resize-y`}
           />
         </div>
 
@@ -760,7 +784,7 @@ function AboutYouStep({
   onSlotGone: () => void;
 }) {
   const { user } = useSession();
-  const { reschedule } = useBooking();
+  const { reschedule, reasonNote } = useBooking();
   const { lang, tr } = useLang();
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -829,6 +853,7 @@ function AboutYouStep({
       body: JSON.stringify({
         slotId: picked.slotId,
         reason,
+        reasonNote: reasonNote.trim(),
         patientType,
         insurance,
         patient: form,
