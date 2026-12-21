@@ -38,7 +38,7 @@ import {
   PinIcon,
   ShieldSmall,
 } from "./icons";
-import { DateInput, PasswordInput } from "./form-fields";
+import { DobInput, PasswordInput } from "./form-fields";
 
 /** Three calendar weeks, Monday to Sunday, starting with this one. */
 const WINDOW = 21;
@@ -982,13 +982,15 @@ function AboutYouStep({
 
             <label className="block">
               <span className="mb-1.5 block text-[15px] font-semibold">{tr.dob}</span>
-              <DateInput
+              <DobInput
                 required
                 autoComplete="bday"
                 min="1900-01-01"
                 max={arizonaTodayIso()}
                 value={form.dob}
-                onChange={(event) => setForm({ ...form, dob: event.target.value })}
+                onChange={(dob) => setForm({ ...form, dob })}
+                placeholder={tr.dobPlaceholder}
+                invalidMessage={tr.dobInvalid}
                 className={FIELD}
               />
             </label>

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { DateInput } from "@/components/form-fields";
 import { adSourceLabel, type AdSource } from "@/lib/ad-source";
+import { formatDob } from "@/lib/dob";
 import { timeToMinutes, type Booking } from "@/lib/models";
 import { getAllProviders } from "@/lib/providers";
 import { officeById, shortProviderName } from "@/lib/scheduling";
@@ -63,7 +64,7 @@ export function filterBookings(bookings: Booking[], f: BookingFilters, todayIso:
     if (f.provider !== "all" && booking.providerId !== f.provider) return false;
     if (!term) return true;
     const haystack =
-      `${booking.patient.firstName} ${booking.patient.lastName} ${booking.patient.email} ${booking.patient.phone ?? ""} ${booking.reason} ${booking.date} ${shortProviderName(booking.providerId)} ${officeById(booking.officeId)?.area ?? ""} ${booking.source ? `${adSourceLabel(booking.source)} ${booking.source.campaign ?? ""} ${booking.source.ad ?? ""}` : ""}`.toLowerCase();
+      `${booking.patient.firstName} ${booking.patient.lastName} ${booking.patient.email} ${booking.patient.phone ?? ""} ${formatDob(booking.patient.dob)} ${booking.reason} ${booking.date} ${shortProviderName(booking.providerId)} ${officeById(booking.officeId)?.area ?? ""} ${booking.source ? `${adSourceLabel(booking.source)} ${booking.source.campaign ?? ""} ${booking.source.ad ?? ""}` : ""}`.toLowerCase();
     return haystack.includes(term);
   });
 }
@@ -133,7 +134,7 @@ export function SearchAndSelects({
       <input
         value={filters.query}
         onChange={(event) => update({ query: event.target.value })}
-        placeholder="Search name, email, reason or date"
+        placeholder="Search name, email, DOB, reason or date"
         aria-label="Search bookings"
         className={`${FIELD} sm:max-w-xs`}
       />

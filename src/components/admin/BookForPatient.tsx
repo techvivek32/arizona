@@ -5,7 +5,7 @@ import PhoneInput from "@/components/PhoneInput";
 import { DEFAULT_PHONE_COUNTRY } from "@/lib/phone";
 import { getProviders } from "@/lib/providers";
 import { useEffect, useRef, useState } from "react";
-import { DateInput } from "@/components/form-fields";
+import { DobInput } from "@/components/form-fields";
 import { formatShort, type DayAvailability } from "@/lib/availability";
 import type { Booking } from "@/lib/models";
 import { carriers, plansFor, visitReasons } from "@/lib/practice";
@@ -337,13 +337,14 @@ export default function BookForPatient({
                 <label className={LABEL} htmlFor="bp-dob">
                   Date of birth
                 </label>
-                <DateInput
+                <DobInput
                   id="bp-dob"
                   required
                   min="1900-01-01"
                   max={arizonaTodayIso()}
                   value={form.dob}
-                  onChange={(event) => set("dob", event.target.value)}
+                  onChange={(dob) => set("dob", dob)}
+                  invalidMessage="Enter the date of birth as MM-DD-YYYY"
                   className={FIELD}
                 />
               </div>

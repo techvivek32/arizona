@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { Booking } from "@/lib/models";
 import { formatShort } from "@/lib/availability";
+import { formatDob } from "@/lib/dob";
 import { arizonaTodayIso, officeById, shortProviderName } from "@/lib/scheduling";
 import BookForPatient from "./BookForPatient";
 import {
@@ -155,7 +156,7 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
                     </p>
                     <p className="text-[12px] text-plum-soft">{booking.patient.email}</p>
                     {booking.patient.phone && <p className="text-[12px] text-plum-soft">{booking.patient.phone}</p>}
-                    <p className="text-[12px] text-plum-soft">DOB {booking.patient.dob}</p>
+                    <p className="text-[12px] text-plum-soft">DOB {formatDob(booking.patient.dob)}</p>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
                     <p className="font-medium">

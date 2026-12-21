@@ -4,6 +4,7 @@ import { bookingForEmail } from "@/lib/email-bookings";
 import { phoneHref } from "@/lib/phone";
 import { insuranceLabel } from "@/lib/practice";
 import { adSourceLabel } from "@/lib/ad-source";
+import { formatDob } from "@/lib/dob";
 import { formatLong } from "@/lib/availability";
 import type { Booking } from "@/lib/models";
 import { officeById, providerById } from "@/lib/scheduling";
@@ -143,7 +144,7 @@ export default function BookingDetail({
               )
             }
           />
-          <Row label="Date of birth" value={p.dob} />
+          <Row label="Date of birth" value={formatDob(p.dob)} />
           <Row label="Sex" value={p.sex} />
           {p.genderIdentity && <Row label="Gender identity" value={p.genderIdentity} />}
           {p.pronouns && <Row label="Pronouns" value={p.pronouns} />}
