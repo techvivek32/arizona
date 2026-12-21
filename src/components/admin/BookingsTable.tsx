@@ -2,7 +2,6 @@
 
 import { usePanel } from "./panel-context";
 import { insuranceLabel } from "@/lib/practice";
-import { adSourceLabel } from "@/lib/ad-source";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { Booking } from "@/lib/models";
@@ -10,11 +9,13 @@ import { formatShort } from "@/lib/availability";
 import { arizonaTodayIso, officeById, shortProviderName } from "@/lib/scheduling";
 import BookForPatient from "./BookForPatient";
 import {
+  adCampaigns,
   adChannels,
+  AdTag,
   byWhen,
-  DateFilters,
   filterBookings,
   MatchCount,
+  MoreFilters,
   SearchAndSelects,
   StatusPills,
   statusCounts,
@@ -38,6 +39,7 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
 
   const rows = useMemo(() => filterBookings(bookings, filters, todayIso).sort(byWhen), [bookings, filters, todayIso]);
   const channels = useMemo(() => adChannels(bookings), [bookings]);
+  const campaigns = useMemo(() => adCampaigns(bookings), [bookings]);
   const counts = useMemo(() => statusCounts(bookings, todayIso), [bookings, todayIso]);
 
   async function patchStatus(id: string, status: "confirmed" | "cancelled") {
@@ -99,7 +101,7 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
     <div className="mt-6">
       <div className="flex flex-wrap items-center gap-3">
         <StatusPills options={FILTERS} filters={filters} update={update} counts={counts} />
-        <SearchAndSelects filters={filters} update={update} channels={channels} />
+        <SearchAndSelects filters={filters} update={update} />
         <MatchCount rows={rows} total={bookings.length} filters={filters} />
         <div className="ml-auto">
           <BookForPatient
@@ -116,7 +118,7 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
         </div>
       </div>
 
-      <DateFilters filters={filters} update={update} todayIso={todayIso} />
+      <MoreFilters filters={filters} update={update} todayIso={todayIso} channels={channels} campaigns={campaigns} />
 
       <Notice tone="error">{error}</Notice>
       <Notice tone="ok">{ok}</Notice>
@@ -197,14 +199,7 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
                           By staff
                         </span>
                       )}
-                      {booking.source && (
-                        <span
-                          className="rounded bg-sage-soft px-1.5 py-0.5 text-sage-ink"
-                          title={booking.source.campaign ? `Campaign: ${booking.source.campaign}` : undefined}
-                        >
-                          {adSourceLabel(booking.source)}
-                        </span>
-                      )}
+                      {booking.source && <AdTag source={booking.source} />}
                       {booking.lang === "es" && (
                         <span className="rounded bg-shell px-1.5 py-0.5 text-plum-soft">ES</span>
                       )}

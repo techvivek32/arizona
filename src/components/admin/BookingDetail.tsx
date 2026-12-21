@@ -167,7 +167,7 @@ export default function BookingDetail({
           {booking.source && (
             <Row
               label="Came from"
-              value={`${adSourceLabel(booking.source)}${booking.source.campaign ? ` — ${booking.source.campaign}` : ""}`}
+              value={[adSourceLabel(booking.source), booking.source.campaign, booking.source.ad].filter(Boolean).join(" — ")}
             />
           )}
           <Row

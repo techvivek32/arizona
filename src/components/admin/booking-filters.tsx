@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { DateInput } from "@/components/form-fields";
-import { adSourceLabel } from "@/lib/ad-source";
+import { adSourceLabel, type AdSource } from "@/lib/ad-source";
 import { timeToMinutes, type Booking } from "@/lib/models";
 import { getAllProviders } from "@/lib/providers";
 import { officeById, shortProviderName } from "@/lib/scheduling";
@@ -11,8 +11,9 @@ import { FIELD } from "./ui";
 
 /**
  * The booking filters Admin → Bookings and Admin → Archive share: status,
- * search, office, provider, ad source, and one day or a From–To range of
- * appointment dates. Kept in one place so the two pages can't drift apart.
+ * search, office, provider, where the booking came from and which ad, and one
+ * day or a From–To range of appointment dates. Kept in one place so the two
+ * pages can't drift apart.
  */
 
 export type StatusFilter = "all" | "confirmed" | "upcoming" | "cancelled";
@@ -24,6 +25,8 @@ export type BookingFilters = {
   provider: string;
   /** "all", "ads" (any ad), "none" (no ad), or one channel such as "meta". */
   source: string;
+  /** "all", "c|<campaign>" (any ad in it) or "a|<campaign>|<ad>". Names never hold "|". */
+  ad: string;
   /** One appointment day, or a From–To range (either end may be left open). */
   day: string;
   from: string;
@@ -37,6 +40,7 @@ export function useBookingFilters(status: StatusFilter) {
     office: "all",
     provider: "all",
     source: "all",
+    ad: "all",
     day: "",
     from: "",
     to: "",
@@ -66,9 +70,14 @@ export function filterBookings(bookings: Booking[], f: BookingFilters, todayIso:
     if (f.source === "ads" && !booking.source) return false;
     if (f.source === "none" && booking.source) return false;
     if (!["all", "ads", "none"].includes(f.source) && booking.source?.channel !== f.source) return false;
+    if (f.ad !== "all") {
+      const [kind, campaign, ad] = f.ad.split("|");
+      if ((booking.source?.campaign ?? "") !== campaign) return false;
+      if (kind === "a" && (booking.source?.ad ?? "") !== ad) return false;
+    }
     if (!term) return true;
     const haystack =
-      `${booking.patient.firstName} ${booking.patient.lastName} ${booking.patient.email} ${booking.patient.phone ?? ""} ${booking.reason} ${booking.date} ${shortProviderName(booking.providerId)} ${officeById(booking.officeId)?.area ?? ""} ${booking.source ? `${adSourceLabel(booking.source)} ${booking.source.campaign ?? ""}` : ""}`.toLowerCase();
+      `${booking.patient.firstName} ${booking.patient.lastName} ${booking.patient.email} ${booking.patient.phone ?? ""} ${booking.reason} ${booking.date} ${shortProviderName(booking.providerId)} ${officeById(booking.officeId)?.area ?? ""} ${booking.source ? `${adSourceLabel(booking.source)} ${booking.source.campaign ?? ""} ${booking.source.ad ?? ""}` : ""}`.toLowerCase();
     return haystack.includes(term);
   });
 }
@@ -82,9 +91,35 @@ export function statusCounts(bookings: Booking[], todayIso: string): Record<Stat
   };
 }
 
-/** Channels that actually brought bookings, for the Source filter. */
+/** Channels that actually brought bookings, for the "Came from" filter. */
 export function adChannels(bookings: Booking[]): string[] {
   return [...new Set(bookings.flatMap((booking) => (booking.source ? [booking.source.channel] : [])))].sort();
+}
+
+/** Campaigns that brought bookings, each with the ads in it, for the "Which ad" filter. */
+export function adCampaigns(bookings: Booking[]): [campaign: string, ads: string[]][] {
+  const byCampaign = new Map<string, Set<string>>();
+  for (const booking of bookings) {
+    const campaign = booking.source?.campaign;
+    if (!campaign) continue;
+    const ads = byCampaign.get(campaign) ?? new Set<string>();
+    if (booking.source?.ad) ads.add(booking.source.ad);
+    byCampaign.set(campaign, ads);
+  }
+  return [...byCampaign].sort(([a], [b]) => a.localeCompare(b)).map(([campaign, ads]) => [campaign, [...ads].sort()]);
+}
+
+/** The green tag on a booking: "Meta ad · Free Pregnancy Test - EN", campaign on hover. */
+export function AdTag({ source, className = "" }: { source: AdSource; className?: string }) {
+  return (
+    <span
+      className={`rounded bg-sage-soft px-1.5 py-0.5 text-sage-ink ${className}`}
+      title={source.campaign ? `Campaign: ${source.campaign}${source.ad ? ` · Ad: ${source.ad}` : ""}` : undefined}
+    >
+      {adSourceLabel(source)}
+      {source.ad ? ` · ${source.ad}` : ""}
+    </span>
+  );
 }
 
 export function StatusPills({
@@ -117,15 +152,13 @@ export function StatusPills({
   );
 }
 
-/** Search box plus the Office, Provider and Source dropdowns, laid out inline. */
+/** Search box plus the Office and Provider dropdowns, laid out inline. */
 export function SearchAndSelects({
   filters,
   update,
-  channels,
 }: {
   filters: BookingFilters;
   update: (patch: Partial<BookingFilters>) => void;
-  channels: string[];
 }) {
   return (
     <>
@@ -162,22 +195,6 @@ export function SearchAndSelects({
           </option>
         ))}
       </select>
-      <select
-        aria-label="Where the booking came from"
-        value={filters.source}
-        onChange={(event) => update({ source: event.target.value })}
-        className={`${FIELD} w-auto!`}
-      >
-        <option value="all">All sources</option>
-        <option value="ads">From any ad</option>
-        {channels.map((channel) => (
-          <option key={channel} value={channel}>
-            {adSourceLabel({ channel })}
-          </option>
-        ))}
-        {!channels.includes("meta") && <option value="meta">Meta ad</option>}
-        <option value="none">Not from an ad</option>
-      </select>
     </>
   );
 }
@@ -187,26 +204,79 @@ export function MatchCount({ rows, total, filters }: { rows: Booking[]; total: n
   return (
     <span className="text-[14px] text-plum-soft">
       {rows.length} of {total}
-      {filters.source !== "all" && rows.length > 0 && (
+      {(filters.source !== "all" || filters.ad !== "all") && rows.length > 0 && (
         <> · {rows.filter((booking) => booking.patientType === "new").length} new patients</>
       )}
     </span>
   );
 }
 
-/** One appointment day, or a From–To range, plus Today and Clear dates. */
-export function DateFilters({
+/**
+ * The labelled second row: "Came from" and "Which ad", then one appointment
+ * day or a From–To range, plus Today and Clear dates.
+ */
+export function MoreFilters({
   filters,
   update,
   todayIso,
+  channels,
+  campaigns,
 }: {
   filters: BookingFilters;
   update: (patch: Partial<BookingFilters>) => void;
   todayIso: string;
+  channels: string[];
+  campaigns: [string, string[]][];
 }) {
   const { day, from, to } = filters;
   return (
     <div className="mt-3 flex flex-wrap items-end gap-3 text-[13px]">
+      <label className="flex flex-col gap-1 font-semibold text-plum-soft">
+        Came from
+        <select
+          aria-label="Where the booking came from"
+          value={filters.source}
+          onChange={(event) => update({ source: event.target.value })}
+          className={`${FIELD} w-auto! py-1.5!`}
+        >
+          <option value="all">All sources</option>
+          <option value="ads">From any ad</option>
+          {channels.map((channel) => (
+            <option key={channel} value={channel}>
+              {adSourceLabel({ channel })}
+            </option>
+          ))}
+          {!channels.includes("meta") && <option value="meta">Meta ad</option>}
+          <option value="none">Not from an ad</option>
+        </select>
+      </label>
+      <label className="flex flex-col gap-1 font-semibold text-plum-soft">
+        Which ad
+        <select
+          aria-label="Which ad campaign or ad"
+          value={filters.ad}
+          onChange={(event) => update({ ad: event.target.value })}
+          className={`${FIELD} w-auto! max-w-[22rem] py-1.5!`}
+        >
+          <option value="all">All campaigns &amp; ads</option>
+          {campaigns.length === 0 && (
+            <option value="none-yet" disabled>
+              No bookings from an ad yet
+            </option>
+          )}
+          {campaigns.map(([campaign, ads]) => (
+            <optgroup key={campaign} label={campaign}>
+              <option value={`c|${campaign}`}>Whole campaign</option>
+              {ads.map((ad) => (
+                <option key={ad} value={`a|${campaign}|${ad}`}>
+                  {ad}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      <span aria-hidden="true" className="mx-1 mb-2 hidden h-7 w-px bg-line-strong sm:block" />
       <label className="flex flex-col gap-1 font-semibold text-plum-soft">
         Date
         <DateInput

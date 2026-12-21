@@ -16,7 +16,8 @@ export const SOURCE_COOKIE = "awsp_src";
 /** How long an ad click still counts for a booking (the cookie's lifetime). */
 export const SOURCE_DAYS = 30;
 
-export type AdSource = { channel: string; campaign?: string };
+/** `ad`: which ad in the campaign (utm_content, the ad's name in Meta). */
+export type AdSource = { channel: string; campaign?: string; ad?: string };
 
 /** "Meta ad", "Google ad", or "Newsletter link" for any other tagged link — for staff screens. */
 export function adSourceLabel(source: AdSource): string {
@@ -37,7 +38,11 @@ export function cleanCampaign(raw: string | null | undefined): string {
   return (raw ?? "").replace(/[^\p{L}\p{N} _.,&()/+–-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
-/** The cookie's value: "meta|AWS - Bookings - Dec 2026", URI-encoded by the cookie layer. */
+/**
+ * The cookie's value: "meta|AWS - Bookings - Dec 2026|Free Pregnancy Test - EN"
+ * (channel|campaign|ad), URI-encoded by the cookie layer. Cookies written
+ * before the ad was noted have just "channel|campaign".
+ */
 export function readAdSource(value: string | null | undefined): AdSource | null {
   if (!value) return null;
   let text = value;
@@ -46,11 +51,12 @@ export function readAdSource(value: string | null | undefined): AdSource | null 
   } catch {
     // Keep the raw value.
   }
-  const [rawChannel, ...rest] = text.split("|");
+  const [rawChannel, rawCampaign, rawAd] = text.split("|");
   const channel = cleanChannel(rawChannel);
   if (!channel) return null;
-  const campaign = cleanCampaign(rest.join("|"));
-  return campaign ? { channel, campaign } : { channel };
+  const campaign = cleanCampaign(rawCampaign);
+  const ad = cleanCampaign(rawAd);
+  return { channel, ...(campaign ? { campaign } : {}), ...(ad ? { ad } : {}) };
 }
 
 /** The ad source from a request's cookies: utm cookie first, else a Meta click id. */

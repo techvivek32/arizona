@@ -2051,7 +2051,7 @@ export type NewBooking = {
   userId?: string | null;
   lang?: "en" | "es";
   via?: "account" | "guest" | "staff";
-  source?: { channel: string; campaign?: string } | null;
+  source?: { channel: string; campaign?: string; ad?: string } | null;
   reason: string;
   patientType: "new" | "existing";
   insurance: { carrier: string; plan: string } | null;

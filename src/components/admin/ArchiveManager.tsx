@@ -2,18 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { adSourceLabel } from "@/lib/ad-source";
 import { formatShort } from "@/lib/availability";
 import { shortDate } from "@/lib/format";
 import type { Booking } from "@/lib/models";
 import type { ArchivedPatient } from "@/lib/repo";
 import { arizonaTodayIso, officeById, shortProviderName } from "@/lib/scheduling";
 import {
+  adCampaigns,
   adChannels,
+  AdTag,
   byWhen,
-  DateFilters,
   filterBookings,
   MatchCount,
+  MoreFilters,
   SearchAndSelects,
   StatusPills,
   statusCounts,
@@ -59,6 +60,7 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
     return patients.filter((patient) => `${patient.name} ${patient.email}`.toLowerCase().includes(term));
   }, [patients, patientQuery]);
   const channels = useMemo(() => adChannels(bookings), [bookings]);
+  const campaigns = useMemo(() => adCampaigns(bookings), [bookings]);
   const counts = useMemo(() => statusCounts(bookings, todayIso), [bookings, todayIso]);
 
   // Only rows on screen count as ticked, so a filter can't hide a ticked row
@@ -173,7 +175,7 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
         <>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <StatusPills options={STATUSES} filters={filters} update={update} counts={counts} />
-            <SearchAndSelects filters={filters} update={update} channels={channels} />
+            <SearchAndSelects filters={filters} update={update} />
             <select
               aria-label="Sort"
               value={sort}
@@ -185,7 +187,7 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
             </select>
             <MatchCount rows={bookingRows} total={bookings.length} filters={filters} />
           </div>
-          <DateFilters filters={filters} update={update} todayIso={todayIso} />
+          <MoreFilters filters={filters} update={update} todayIso={todayIso} channels={channels} campaigns={campaigns} />
         </>
       ) : (
         <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -289,12 +291,7 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
                       <td className="px-3 py-3">
                         <StatusBadge status={booking.status} />
                         {booking.source && (
-                          <span
-                            className="mt-1.5 block w-fit rounded bg-sage-soft px-1.5 py-0.5 text-[11px] font-semibold text-sage-ink"
-                            title={booking.source.campaign ? `Campaign: ${booking.source.campaign}` : undefined}
-                          >
-                            {adSourceLabel(booking.source)}
-                          </span>
+                          <AdTag source={booking.source} className="mt-1.5 block w-fit text-[11px] font-semibold" />
                         )}
                       </td>
                       <td className="px-3 py-3 text-plum-soft">

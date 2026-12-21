@@ -13,6 +13,21 @@ describe("ad source on bookings", () => {
     assert.deepEqual(readAdSource("google|"), { channel: "google" });
   });
 
+  it("reads which ad in the campaign, when the link named it", () => {
+    assert.deepEqual(readAdSource("meta|AWS - Bookings - Dec 2026|Free Pregnancy Test - EN"), {
+      channel: "meta",
+      campaign: "AWS - Bookings - Dec 2026",
+      ad: "Free Pregnancy Test - EN",
+    });
+    assert.deepEqual(adSourceFromCookies("awsp_src=meta%7CDec%7CPregnancy%20Care%20-%20EN"), {
+      channel: "meta",
+      campaign: "Dec",
+      ad: "Pregnancy Care - EN",
+    });
+    assert.deepEqual(readAdSource("meta||Ad only"), { channel: "meta", ad: "Ad only" });
+    assert.deepEqual(readAdSource("meta|Dec|"), { channel: "meta", campaign: "Dec" });
+  });
+
   it("treats Facebook and Instagram tags as Meta", () => {
     for (const raw of ["facebook|x", "fb|x", "Instagram|x", "IG|x"]) assert.equal(readAdSource(raw)?.channel, "meta", raw);
     assert.equal(adSourceLabel({ channel: "meta" }), "Meta ad");

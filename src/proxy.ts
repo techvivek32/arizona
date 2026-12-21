@@ -84,15 +84,18 @@ export function proxy(request: NextRequest) {
     });
   }
 
-  // Which ad brought this visitor (utm_source / utm_campaign on the ad link),
-  // kept so a booking can note it for the office's own count of bookings per
-  // campaign. Never sent anywhere; the latest ad click wins.
+  // Which ad brought this visitor (utm_source / utm_campaign / utm_content on
+  // the ad link), kept so a booking can note it for the office's own count of
+  // bookings per campaign and per ad. Never sent anywhere; the latest ad click
+  // wins. "|" separates the parts, so it is dropped from the names.
   const utmSource = request.nextUrl.searchParams.get("utm_source");
   if (utmSource) {
     const channel = utmSource.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
-    const campaign = (request.nextUrl.searchParams.get("utm_campaign") ?? "").slice(0, 80);
+    const part = (name: string) => (request.nextUrl.searchParams.get(name) ?? "").replace(/\|/g, " ").slice(0, 80);
+    const campaign = part("utm_campaign");
+    const ad = part("utm_content");
     if (channel) {
-      response.cookies.set(SOURCE_COOKIE, `${channel}|${campaign}`, {
+      response.cookies.set(SOURCE_COOKIE, ad ? `${channel}|${campaign}|${ad}` : `${channel}|${campaign}`, {
         maxAge: THIRTY_DAYS,
         sameSite: "lax",
         path: "/",
