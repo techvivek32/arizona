@@ -13,6 +13,7 @@ import { ipFromHeaders } from "./rate-limit";
  */
 export type AuditAction =
   | "bookings.list"
+  | "metaads.list"
   | "booking.view"
   | "booking.create"
   | "booking.status"
@@ -32,6 +33,7 @@ export type AuditAction =
 
 export const AUDIT_LABELS: Record<AuditAction, string> = {
   "bookings.list": "Viewed the bookings list",
+  "metaads.list": "Viewed patients from Meta ads",
   "booking.view": "Viewed a booking",
   "booking.create": "Booked for a patient",
   "booking.status": "Changed a booking's status",

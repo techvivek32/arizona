@@ -2372,6 +2372,22 @@ export async function saveIntake(id: string, intake: Intake): Promise<Booking | 
   return doc ? serializeBooking(doc) : null;
 }
 
+/**
+ * Admin → Meta ads: every booking made after clicking a Meta ad since `since`,
+ * newest first. Archived and permanently deleted ones are included — staff
+ * archive bookings once handled, and a deleted one keeps its source — so the
+ * count (and cost per booking) doesn't shrink as the front desk tidies up.
+ */
+export async function listMetaAdBookings(since: Date): Promise<Booking[]> {
+  const { bookings } = await collections();
+  const docs = await bookings
+    .find({ "source.channel": "meta", createdAt: { $gte: since } })
+    .sort({ createdAt: -1 })
+    .limit(2000)
+    .toArray();
+  return docs.map(serializeBooking);
+}
+
 export async function listBookings(status?: BookingStatus): Promise<Booking[]> {
   const { bookings } = await collections();
   const filter: Filter<BookingDoc> = status ? { ...LIVE_BOOKING, status } : LIVE_BOOKING;

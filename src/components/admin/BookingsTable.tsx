@@ -9,13 +9,11 @@ import { formatShort } from "@/lib/availability";
 import { arizonaTodayIso, officeById, shortProviderName } from "@/lib/scheduling";
 import BookForPatient from "./BookForPatient";
 import {
-  adCampaigns,
-  adChannels,
   AdTag,
   byWhen,
+  DateFilters,
   filterBookings,
   MatchCount,
-  MoreFilters,
   SearchAndSelects,
   StatusPills,
   statusCounts,
@@ -38,8 +36,6 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
   const todayIso = arizonaTodayIso();
 
   const rows = useMemo(() => filterBookings(bookings, filters, todayIso).sort(byWhen), [bookings, filters, todayIso]);
-  const channels = useMemo(() => adChannels(bookings), [bookings]);
-  const campaigns = useMemo(() => adCampaigns(bookings), [bookings]);
   const counts = useMemo(() => statusCounts(bookings, todayIso), [bookings, todayIso]);
 
   async function patchStatus(id: string, status: "confirmed" | "cancelled") {
@@ -102,7 +98,7 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
       <div className="flex flex-wrap items-center gap-3">
         <StatusPills options={FILTERS} filters={filters} update={update} counts={counts} />
         <SearchAndSelects filters={filters} update={update} />
-        <MatchCount rows={rows} total={bookings.length} filters={filters} />
+        <MatchCount rows={rows} total={bookings.length} />
         <div className="ml-auto">
           <BookForPatient
             onBooked={(booking, emailed) => {
@@ -118,7 +114,7 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
         </div>
       </div>
 
-      <MoreFilters filters={filters} update={update} todayIso={todayIso} channels={channels} campaigns={campaigns} />
+      <DateFilters filters={filters} update={update} todayIso={todayIso} />
 
       <Notice tone="error">{error}</Notice>
       <Notice tone="ok">{ok}</Notice>

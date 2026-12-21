@@ -8,13 +8,11 @@ import type { Booking } from "@/lib/models";
 import type { ArchivedPatient } from "@/lib/repo";
 import { arizonaTodayIso, officeById, shortProviderName } from "@/lib/scheduling";
 import {
-  adCampaigns,
-  adChannels,
   AdTag,
   byWhen,
+  DateFilters,
   filterBookings,
   MatchCount,
-  MoreFilters,
   SearchAndSelects,
   StatusPills,
   statusCounts,
@@ -59,8 +57,6 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
     if (!term) return patients;
     return patients.filter((patient) => `${patient.name} ${patient.email}`.toLowerCase().includes(term));
   }, [patients, patientQuery]);
-  const channels = useMemo(() => adChannels(bookings), [bookings]);
-  const campaigns = useMemo(() => adCampaigns(bookings), [bookings]);
   const counts = useMemo(() => statusCounts(bookings, todayIso), [bookings, todayIso]);
 
   // Only rows on screen count as ticked, so a filter can't hide a ticked row
@@ -185,9 +181,9 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
               <option value="archived">Recently archived first</option>
               <option value="appointment">By appointment date</option>
             </select>
-            <MatchCount rows={bookingRows} total={bookings.length} filters={filters} />
+            <MatchCount rows={bookingRows} total={bookings.length} />
           </div>
-          <MoreFilters filters={filters} update={update} todayIso={todayIso} channels={channels} campaigns={campaigns} />
+          <DateFilters filters={filters} update={update} todayIso={todayIso} />
         </>
       ) : (
         <div className="mt-4 flex flex-wrap items-center gap-3">

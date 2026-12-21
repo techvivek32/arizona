@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
 const LINKS: StaffLink[] = [
   { href: "/admin", label: "Dashboard", icon: "pulse", exact: true },
   { href: "/admin/bookings", label: "Bookings", icon: "cal" },
+  { href: "/admin/meta-ads", label: "Meta ads", icon: "star" },
   { href: "/admin/users", label: "Patients", icon: "users" },
   { href: "/admin/messages", label: "Patient chats", icon: "mail" },
   { href: "/admin/slots", label: "Appointment slots", icon: "clock" },
