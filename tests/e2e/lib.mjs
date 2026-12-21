@@ -155,3 +155,45 @@ export async function pageUntil(call, url, test, tries = 8) {
   }
   return text;
 }
+
+/** Encoded-word headers ("=?UTF-8?Q?…?=") back into text. */
+function decodeWords(value) {
+  return value
+    .replace(/\?=\s+=\?/g, "?==?")
+    .replace(/=\?utf-8\?([qb])\?([^?]*)\?=/gi, (_, kind, text) =>
+      kind.toUpperCase() === "B"
+        ? Buffer.from(text, "base64").toString("utf8")
+        : Buffer.from(text.replace(/_/g, " ").replace(/=([0-9a-f]{2})/gi, (__, hex) => String.fromCharCode(parseInt(hex, 16))), "latin1").toString("utf8"),
+    );
+}
+
+/** One saved .eml: who it went to, the subject and the decoded text and HTML. */
+export function readMail(raw) {
+  const [head] = raw.split(/\r\n\r\n/);
+  const headers = head.replace(/\r\n[ \t]+/g, " ");
+  const header = (name) => decodeWords(headers.match(new RegExp(`^${name}: (.*)$`, "mi"))?.[1] ?? "");
+  const parts = [];
+  for (const match of raw.matchAll(/Content-Transfer-Encoding: (\S+)\r\n(?:[^\r\n]+\r\n)*\r\n([\s\S]*?)(?=\r\n--|$)/gi)) {
+    const [, encoding, body] = match;
+    if (/base64/i.test(encoding)) parts.push(Buffer.from(body.replace(/\s+/g, ""), "base64").toString("utf8"));
+    else if (/quoted-printable/i.test(encoding))
+      parts.push(Buffer.from(body.replace(/=\r\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))), "latin1").toString("utf8"));
+    else parts.push(body);
+  }
+  return { to: header("To"), subject: header("Subject"), body: parts.join("\n"), raw };
+}
+
+/** Mail to `to` saved after `after` (ms) whose subject contains `subject` — waits up to ~10 s. */
+export async function mailTo(mailDir, to, subject, after) {
+  for (let i = 0; i < 20; i += 1) {
+    const files = fs.existsSync(mailDir) ? fs.readdirSync(mailDir).map((file) => path.join(mailDir, file)) : [];
+    const found = files
+      .filter((file) => fs.statSync(file).mtimeMs > after)
+      .sort()
+      .map((file) => readMail(fs.readFileSync(file, "utf8")))
+      .filter((mail) => mail.to.toLowerCase().includes(to.toLowerCase()) && mail.subject.includes(subject));
+    if (found.length) return found;
+    await sleep(500);
+  }
+  return [];
+}

@@ -5,6 +5,10 @@
  * Shared by the browser (to say so clearly) and the server (to refuse).
  */
 export const MAX_FILE_BYTES = 4 * 1024 * 1024;
+
+/** Photo formats the office stores (the same list the server accepts). */
+export const ID_PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
+
 export const MAX_REQUEST_BYTES = Math.floor(4.4 * 1024 * 1024);
 
 /**

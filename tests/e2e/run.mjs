@@ -29,6 +29,7 @@ import * as doctors from "./doctors.mjs";
 import * as insurance from "./insurance.mjs";
 import * as login from "./login.mjs";
 import * as phone from "./phone.mjs";
+import * as patientEdit from "./patient-edit.mjs";
 import * as archive from "./archive.mjs";
 import * as auditLog from "./audit.mjs";
 import * as mfa from "./mfa.mjs";
@@ -139,7 +140,7 @@ try {
   mongo = await MongoClient.connect(uri);
   const ctx = { call: client(BASE, mailDir), check, base: BASE, db: mongo.db(DB), mailDir, admin: ADMIN, doctor: DOCTOR, root, fakeAi };
   // Order matters: Doctors & Settings changes the admin's password, so it runs last.
-  for (const suite of [schedule, security, browser, siteContent, bookingButtons, insurance, phone, checkin, chat, hardening, team, selfPay, archive, auditLog, articles, articleAi, holidays, login, mfa, doctors]) await suite.run(ctx);
+  for (const suite of [schedule, security, browser, siteContent, bookingButtons, insurance, phone, patientEdit, checkin, chat, hardening, team, selfPay, archive, auditLog, articles, articleAi, holidays, login, mfa, doctors]) await suite.run(ctx);
 } catch (error) {
   check(`run finished without crashing`, false, error instanceof Error ? error.stack ?? error.message : String(error));
 } finally {

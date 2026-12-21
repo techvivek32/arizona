@@ -154,6 +154,7 @@ export default async function PrivacyPage() {
               "A one-time code sent to your email, to verify the address belongs to you.",
               "Your date of birth and sex, which the office needs to identify you correctly in your medical record.",
               "Your reason for visit and insurance details, so the right amount of time and the right coverage are ready when you arrive.",
+              "Your mobile phone number, home address and a photo of your ID, so the office can reach you and confirm who you are at your visit. Only office staff can see your ID photo.",
             ]}
           />
           <P>

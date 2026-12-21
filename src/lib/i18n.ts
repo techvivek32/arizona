@@ -180,6 +180,25 @@ const en = {
   hasAccount: "You already have an account with this email — log in to see all your appointments.",
   logIn: "Log in",
 
+  // patient edits their booking details
+  editDetails: "Edit details",
+  editTitle: "Edit appointment details",
+  editSub: "Update your details for this visit. To change the day, time or provider, use Reschedule instead.",
+  editLocked: "This appointment can't be changed any more. Please call the office.",
+  editIdKept: "Your photo ID is on file. Add a new photo only to replace it.",
+  editPlan: "Plan",
+  saveChanges: "Save changes",
+  changesSaved: "Saved — the office can now see your changes.",
+  noChanges: "Nothing was changed.",
+  backToAppointments: "Back to appointments",
+
+  // one upcoming appointment at a time
+  alreadyBookedTitle: "You already have an appointment booked",
+  alreadyBooked: (label: string) =>
+    `Your appointment is on ${label}. You can book another one after that visit — or reschedule or cancel this one.`,
+  alreadyBookedReschedule: "Reschedule it",
+  alreadyBookedManage: "View or cancel",
+
   // reschedule banner
   rescheduling: "Rescheduling",
   reschedulingNote: (label: string) =>
@@ -528,6 +547,23 @@ const es: Dict = {
   accountCreated: "Cuenta creada — ya inició sesión.",
   hasAccount: "Ya tiene una cuenta con este correo — inicie sesión para ver todas sus citas.",
   logIn: "Iniciar sesión",
+
+  editDetails: "Editar datos",
+  editTitle: "Editar los datos de la cita",
+  editSub: "Actualice sus datos para esta visita. Para cambiar el día, la hora o el proveedor, use Cambiar horario.",
+  editLocked: "Esta cita ya no se puede cambiar. Por favor, llame al consultorio.",
+  editIdKept: "Su identificación con foto ya está registrada. Agregue una foto nueva solo para reemplazarla.",
+  editPlan: "Plan",
+  saveChanges: "Guardar cambios",
+  changesSaved: "Guardado — el consultorio ya puede ver sus cambios.",
+  noChanges: "No se cambió nada.",
+  backToAppointments: "Volver a sus citas",
+
+  alreadyBookedTitle: "Ya tiene una cita reservada",
+  alreadyBooked: (label) =>
+    `Su cita es el ${label}. Puede reservar otra después de esa visita, o cambiar o cancelar esta.`,
+  alreadyBookedReschedule: "Cambiar la cita",
+  alreadyBookedManage: "Ver o cancelar",
 
   rescheduling: "Cambiando",
   reschedulingNote: (label) =>

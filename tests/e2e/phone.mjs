@@ -79,13 +79,6 @@ export async function run({ call, check, db, admin, doctor }) {
   const panel = await call(D, "GET", `/api/doctor/bookings?provider=denton`);
   check("the doctor's own list has it too", (panel.data?.bookings ?? []).some((booking) => booking.id === id && booking.patient.phone === "(623) 555-0199"));
 
-  const india = await book({ phone: "98765 43210", phoneCountry: "IN" }, "7:40 am");
-  const indiaDoc = india.data?.booking?.id ? await db.collection("bookings").findOne({ _id: new ObjectId(india.data.booking.id) }) : null;
-  check("an Indian mobile number, with India picked, is saved with +91", india.status === 201 && indiaDoc?.patient?.phone === "+91 98765 43210", `${india.status} ${indiaDoc?.patient?.phone}`);
-  const indiaDetail = (await call(A, "GET", `/admin/bookings/${india.data?.booking?.id}`)).text;
-  check("…and the front desk can call it", indiaDetail.includes('href="tel:+919876543210"'));
-  if (india.data?.booking?.id) await call(P, "PATCH", `/api/my/bookings/${india.data.booking.id}`, { status: "cancelled" });
-
   // Staff booking (phone call, front desk) needs a number too.
   const staffBook = (phone) =>
     call(A, "POST", "/api/doctor/bookings", {
@@ -102,5 +95,13 @@ export async function run({ call, check, db, admin, doctor }) {
   // Cancel the test bookings.
   const cancelled = await call(P, "PATCH", `/api/my/bookings/${id}`, { status: "cancelled" });
   check("the test booking is cancelled", cancelled.status === 200 && (await db.collection("bookings").findOne({ _id: new ObjectId(id) }))?.status === "cancelled");
+
+  // With that one cancelled, the patient may book again.
+  const india = await book({ phone: "98765 43210", phoneCountry: "IN" }, "7:40 am");
+  const indiaDoc = india.data?.booking?.id ? await db.collection("bookings").findOne({ _id: new ObjectId(india.data.booking.id) }) : null;
+  check("an Indian mobile number, with India picked, is saved with +91", india.status === 201 && indiaDoc?.patient?.phone === "+91 98765 43210", `${india.status} ${indiaDoc?.patient?.phone}`);
+  const indiaDetail = (await call(A, "GET", `/admin/bookings/${india.data?.booking?.id}`)).text;
+  check("…and the front desk can call it", indiaDetail.includes('href="tel:+919876543210"'));
+  if (india.data?.booking?.id) await call(P, "PATCH", `/api/my/bookings/${india.data.booking.id}`, { status: "cancelled" });
   if (staff.data?.booking?.id) await call(A, "DELETE", `/api/admin/bookings/${staff.data.booking.id}`);
 }

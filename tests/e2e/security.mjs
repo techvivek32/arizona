@@ -95,13 +95,9 @@ export async function run({ call, check, db, mailDir, admin, doctor, root }) {
   {
     const p = jar();
     await call(p, "POST", "/api/auth/session", { email: "priya.yazzie@example.com", password: "Demo@2026" });
-    const mine = (await call(p, "GET", "/api/my/bookings")).data?.bookings ?? [];
-    const have = mine.filter((b) => b.status === "confirmed" && b.date >= today).length;
     const slots = (await call(p, "GET", `/api/availability?start=${today}&days=21`)).data.days.flatMap((d) => d.slots);
-    const statuses = [];
-    let first = null;
-    for (const slot of slots.slice(0, 6)) {
-      const r = await call(p, "POST", "/api/bookings", bookingForm({
+    const tryBook = (slot) =>
+      call(p, "POST", "/api/bookings", bookingForm({
         slotId: slot.id,
         reason: "OB-GYN Consultation",
         patientType: "existing",
@@ -109,12 +105,19 @@ export async function run({ call, check, db, mailDir, admin, doctor, root }) {
         patient: { email: "someone.else@example.com", firstName: "Priya", lastName: "Yazzie", dob: "1990-01-01", sex: "Female", phone: "(623) 555-0142" },
         lang: "en",
       }));
-      statuses.push(r.status);
-      first ??= r.status === 201 ? r.data.booking : null;
-      if (r.status === 429) break;
-    }
-    const allowed = Math.max(0, 4 - have);
-    check(`booking cap: ${allowed} more then 429`, statuses.filter((s) => s === 201).length === allowed && statuses.at(-1) === 429, statuses.join(","));
+    // Booked if nothing is upcoming yet; refused if a visit already is.
+    const r1 = await tryBook(slots[0]);
+    check("first try: booked, or refused because a visit is already upcoming", r1.status === 201 || r1.data?.code === "already-booked", `${r1.status}`);
+    const first = r1.status === 201 ? r1.data.booking : null;
+    const again = await tryBook(slots.at(-1));
+    check(
+      "one upcoming appointment at a time: a second one is refused, naming the first",
+      again.status === 409 && again.data?.code === "already-booked" && Boolean(again.data?.existing?.manageToken) && /You already|Your appointment is on/.test(again.data?.error ?? ""),
+      `${again.status} ${again.text.slice(0, 160)}`,
+    );
+    check("…and that time was not taken", (await db.collection("bookings").countDocuments({ slotId: new ObjectId(slots.at(-1).id), "patient.email": "priya.yazzie@example.com", status: "confirmed" })) === 0);
+    const bookPage = (await call(p, "GET", "/book")).text.replace(/<!-- -->/g, "");
+    check("the booking page tells a signed-in patient up front", bookPage.includes("You already have an appointment booked"));
     if (first) {
       check("a signed-in booking uses the account's email", first.patient.email === "priya.yazzie@example.com");
       check("booking replies carry no check-in answers", !first.intake || Object.keys(first.intake).length <= 1);

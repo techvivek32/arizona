@@ -19,7 +19,7 @@ import {
   useBookingFilters,
   type StatusFilter,
 } from "./booking-filters";
-import { BTN_DANGER, BTN_QUIET, FIELD, Notice, StatusBadge } from "./ui";
+import { BTN_DANGER, BTN_QUIET, FIELD, Notice, StatusBadge, UpdatedBadge } from "./ui";
 
 type Kind = "bookings" | "patients";
 type Action = "restore" | "delete";
@@ -285,7 +285,7 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
                       </td>
                       <td className="px-3 py-3">{booking.reason}</td>
                       <td className="px-3 py-3">
-                        <StatusBadge status={booking.status} />
+                        <StatusBadge status={booking.status} /> <UpdatedBadge at={booking.patientUpdatedAt} />
                         {booking.source && (
                           <AdTag source={booking.source} className="mt-1.5 block w-fit text-[11px] font-semibold" />
                         )}

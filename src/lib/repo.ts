@@ -13,6 +13,7 @@ import {
   serializePlan,
   serializeSlot,
   timeToMinutes,
+  type Address,
   type Booking,
   type BookingDoc,
   type BookingStatus,
@@ -54,7 +55,7 @@ import {
   type ScheduleRow,
 } from "./scheduling";
 import { bookingIdFromToken, manageLinkExpired } from "./booking-links";
-import { ALL_VISIT_REASONS, defaultVisitReason, visitReasons, zocdocReasons } from "./practice";
+import { ALL_VISIT_REASONS, defaultVisitReason, visitReasons, zocdocReasons, type InsuranceChoice } from "./practice";
 import {
   AVATAR_COLORS,
   ctaFor,
@@ -896,6 +897,64 @@ export async function cancelUserBooking(
   });
   if (!doc) return null;
   return cancelBookingDoc(doc);
+}
+
+/** One of this patient's own bookings (by account or email), or null. */
+export async function getUserBooking(bookingId: string, userId: string, email: string): Promise<Booking | null> {
+  const { bookings } = await collections();
+  if (!ObjectId.isValid(bookingId)) return null;
+  const doc = await bookings.findOne({
+    _id: new ObjectId(bookingId),
+    ...LIVE_BOOKING,
+    $or: [{ userId: new ObjectId(userId) }, { "patient.email": email.trim().toLowerCase() }],
+  });
+  return doc ? serializeBooking(doc) : null;
+}
+
+export type PatientEdit = {
+  firstName: string;
+  lastName: string;
+  dob: string;
+  phone: string;
+  address: Address;
+  reason: string;
+  reasonNote: string;
+  insurance: InsuranceChoice | null;
+};
+
+/**
+ * The patient's own changes to an upcoming visit (My bookings → Edit
+ * details). Only while it is confirmed; the time and provider stay — those
+ * change by rescheduling. Records when and which fields, for the "Updated"
+ * label in Admin. Returns null when the booking can no longer be changed.
+ */
+export async function updatePatientDetails(
+  bookingId: string,
+  edit: PatientEdit,
+  fields: string[],
+): Promise<Booking | null> {
+  const { bookings } = await collections();
+  if (!ObjectId.isValid(bookingId)) return null;
+  const at = new Date().toISOString();
+  const doc = await bookings.findOneAndUpdate(
+    { _id: new ObjectId(bookingId), status: "confirmed", ...LIVE_BOOKING },
+    {
+      $set: {
+        "patient.firstName": edit.firstName,
+        "patient.lastName": edit.lastName,
+        "patient.dob": edit.dob,
+        "patient.phone": edit.phone,
+        "patient.address": edit.address,
+        reason: edit.reason,
+        reasonNote: edit.reasonNote,
+        insurance: edit.insurance,
+        patientUpdatedAt: at,
+      },
+      $push: { patientUpdates: { $each: [{ at, fields }], $slice: -20 } },
+    },
+    { returnDocument: "after" },
+  );
+  return doc ? serializeBooking(doc) : null;
 }
 
 /** Cancels by id — for the signed link in emails, which proves the email. */
@@ -2317,15 +2376,28 @@ export async function getBookingByToken(token: string): Promise<Booking | null> 
   return booking;
 }
 
-/** Confirmed visits from today on that were booked under this email. */
-export async function countUpcomingBookings(email: string): Promise<number> {
+/**
+ * The patient's next visit that hasn't started yet. Online booking allows one
+ * at a time per email address, so a second one is refused until this visit's
+ * time has passed. `except` is a visit being moved (it is about to go).
+ */
+export async function nextUpcomingBooking(email: string, except?: string | null): Promise<Booking | null> {
   const { bookings } = await collections();
-  return bookings.countDocuments({
-    ...LIVE_BOOKING,
-    "patient.email": email.trim().toLowerCase(),
-    status: "confirmed",
-    date: { $gte: arizonaTodayIso() },
-  });
+  const docs = await bookings
+    .find({
+      ...LIVE_BOOKING,
+      "patient.email": email.trim().toLowerCase(),
+      status: "confirmed",
+      date: { $gte: arizonaTodayIso() },
+      ...(except && ObjectId.isValid(except) ? { _id: { $ne: new ObjectId(except) } } : {}),
+    })
+    .sort({ date: 1 })
+    .limit(50)
+    .toArray();
+  const open = docs
+    .filter((doc) => !hasStarted(doc))
+    .sort((a, b) => a.date.localeCompare(b.date) || timeToMinutes(a.time) - timeToMinutes(b.time));
+  return open[0] ? serializeBooking(open[0]) : null;
 }
 
 /** Patients in Admin → Archive — their chats are hidden from providers. */
@@ -2407,26 +2479,26 @@ export async function listBookings(status?: BookingStatus): Promise<Booking[]> {
 export async function setBookingStatus(
   id: string,
   status: BookingStatus,
-): Promise<Booking | null> {
+): Promise<{ booking: Booking; changed: boolean } | null> {
   const { slots, bookings } = await collections();
   if (!ObjectId.isValid(id)) return null;
   const _id = new ObjectId(id);
   const existing = await bookings.findOne({ _id, ...LIVE_BOOKING });
   if (!existing || existing.status === status) {
-    return existing ? serializeBooking(existing) : null;
+    return existing ? { booking: serializeBooking(existing), changed: false } : null;
   }
 
   if (status === "cancelled") {
     // Only the request that flips confirmed -> cancelled frees the seat, so a
-    // double-click or two admins can't release it twice.
+    // double-click or two admins can't release it twice (or email twice).
     const doc = await bookings.findOneAndUpdate(
       { _id, status: "confirmed", ...LIVE_BOOKING },
       { $set: { status } },
       { returnDocument: "after" },
     );
-    if (!doc) return serializeBooking((await bookings.findOne({ _id })) ?? existing);
+    if (!doc) return { booking: serializeBooking((await bookings.findOne({ _id })) ?? existing), changed: false };
     await releaseSeat(doc.slotId);
-    return serializeBooking(doc);
+    return { booking: serializeBooking(doc), changed: true };
   }
 
   // Un-cancelling takes the seat back — only if the time is still free.
@@ -2443,9 +2515,9 @@ export async function setBookingStatus(
   if (!doc) {
     // Someone else changed it meanwhile — give the seat back.
     await releaseSeat(existing.slotId);
-    return serializeBooking((await bookings.findOne({ _id })) ?? existing);
+    return { booking: serializeBooking((await bookings.findOne({ _id })) ?? existing), changed: false };
   }
-  return serializeBooking(doc);
+  return { booking: serializeBooking(doc), changed: true };
 }
 
 /* ------------------------------------------------------------- archive -- */

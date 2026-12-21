@@ -224,6 +224,13 @@ export type BookingDoc = {
    * patient's browser; deleted with the booking when it is erased for good.
    */
   idPhotoId?: string | null;
+  /**
+   * When the patient last changed their details on this booking from My
+   * bookings (ISO). Admin shows these bookings as "Updated".
+   */
+  patientUpdatedAt?: string | null;
+  /** Each change the patient made: when, and which fields — never the values. */
+  patientUpdates?: { at: string; fields: string[] }[];
   status: BookingStatus;
   /** Language for patient emails. Absent on older bookings (English). */
   lang?: "en" | "es";

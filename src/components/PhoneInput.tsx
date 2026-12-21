@@ -1,8 +1,10 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import type { CountryCode } from "libphonenumber-js/min";
 import { dialCode, flagEmoji, phoneCountries } from "@/lib/phone";
+
+const noSubscribe = () => () => {};
 
 /**
  * A mobile number with its country: the flag and calling code on the left
@@ -35,7 +37,17 @@ export default function PhoneInput({
   inputClassName: string;
   title?: string;
 }) {
-  const countries = useMemo(() => phoneCountries(lang), [lang]);
+  // Country names come from the runtime's own data, which differs between
+  // Node and the browser — so the server (and the first render in the
+  // browser) list only the chosen country, and the full list follows.
+  const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
+  const countries = useMemo(
+    () =>
+      hydrated
+        ? phoneCountries(lang)
+        : [{ code: country, dial: dialCode(country), name: country }],
+    [hydrated, lang, country],
+  );
   return (
     <div className="flex gap-2">
       <div className="relative shrink-0">

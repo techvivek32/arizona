@@ -21,7 +21,7 @@ import {
   useBookingFilters,
   type StatusFilter,
 } from "./booking-filters";
-import { Notice, StatusBadge } from "./ui";
+import { Notice, StatusBadge, UpdatedBadge } from "./ui";
 
 /** Confirmed shows by default; a cancelled booking moves to Cancelled. */
 const FILTERS: StatusFilter[] = ["confirmed", "upcoming", "cancelled"];
@@ -176,7 +176,10 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
                     </p>
                   </td>
                   <td className="px-4 py-3">
-                    <StatusBadge status={booking.status} />
+                    <div className="flex flex-wrap gap-1">
+                      <StatusBadge status={booking.status} />
+                      <UpdatedBadge at={booking.patientUpdatedAt} />
+                    </div>
                     <div
                       className="mt-1.5 flex flex-wrap gap-1 text-[11px] font-semibold"
                       title={emails}

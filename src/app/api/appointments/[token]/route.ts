@@ -1,7 +1,8 @@
 import { safeError } from "@/lib/log";
 import { crossSiteBlocked } from "@/lib/csrf";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { sendCancellation } from "@/lib/appointment-emails";
+import { notifyOffice } from "@/lib/office-emails";
 import { BookingInPastError, cancelBookingById, getBookingByToken } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +30,10 @@ export async function PATCH(request: Request, ctx: Ctx) {
   try {
     const result = await cancelBookingById(id);
     if (!result) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
-    if (result.changed) await sendCancellation(result.booking);
+    if (result.changed) {
+      await sendCancellation(result.booking);
+      after(() => notifyOffice({ kind: "cancelled", by: "patient" }, result.booking));
+    }
     // Only the outcome: a link holder never gets the patient's record back.
     return NextResponse.json({ status: result.booking.status });
   } catch (error) {

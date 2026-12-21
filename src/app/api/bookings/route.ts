@@ -3,29 +3,31 @@ import { isEmailAddress } from "@/lib/email-address";
 import { crossSiteBlocked } from "@/lib/csrf";
 import { cleanPhone } from "@/lib/phone";
 import { BOOKING_SEX, cleanInsurance, REASON_NOTE_MAX } from "@/lib/practice";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getUserSession } from "@/lib/auth";
 import { manageToken } from "@/lib/booking-links";
-import { isLang } from "@/lib/i18n";
+import { isLang, t } from "@/lib/i18n";
+import { appointmentLabel } from "@/lib/appointment-label";
 import { getBookableProviders } from "@/lib/providers";
 import { patientView } from "@/lib/models";
 import { fromPrivatePage, sendServerEvent } from "@/lib/meta";
 import { isEmailVerified } from "@/lib/otp";
 import { sendCancellation, sendConfirmation } from "@/lib/appointment-emails";
+import { notifyOffice } from "@/lib/office-emails";
 import { clientIp, limited } from "@/lib/rate-limit";
 import { adSourceFromCookies } from "@/lib/ad-source";
 import { BadPhotoError, checkPhoto, copyPhoto, savePhoto } from "@/lib/intake-files";
-import type { Address } from "@/lib/models";
+import { cleanAddress, readBookingBody, str } from "@/lib/booking-input";
 import { MAX_REQUEST_BYTES } from "@/lib/upload-limits";
 import {
   BookingInPastError,
   cancelBookingById,
-  countUpcomingBookings,
   getBookingByToken,
   hasStarted,
   createBooking,
   getSlotProvider,
   markConfirmationSent,
+  nextUpcomingBooking,
   providersForReason,
   setBookingIdPhoto,
   SlotUnavailableError,
@@ -34,46 +36,6 @@ import {
 
 export const dynamic = "force-dynamic";
 
-/** Upcoming confirmed visits one email address may hold at a time. */
-const MAX_UPCOMING = 4;
-
-function str(value: unknown, max = 200): string {
-  return typeof value === "string" ? value.trim().slice(0, max) : "";
-}
-
-/** The home address from the form, or null when a required part is missing. */
-function cleanAddress(value: unknown): Address | null {
-  const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
-  const street = str(raw.street, 120);
-  const unit = str(raw.unit, 40);
-  const city = str(raw.city, 60);
-  const state = str(raw.state, 30);
-  const zip = str(raw.zip, 12);
-  // US ZIPs ("85031", "85031-1234"), loose enough for a postal code from abroad.
-  if (!street || !city || !state || !/^[A-Za-z0-9][A-Za-z0-9 -]{2,9}$/.test(zip)) return null;
-  return { street, ...(unit ? { unit } : {}), city, state, zip };
-}
-
-/**
- * The booking form sends multipart: the details as JSON in "data" and the
- * photo ID in "idPhoto". Plain JSON is still read (then without a photo).
- */
-async function readBody(request: Request): Promise<{ body: Record<string, unknown>; idPhoto: File | null } | null> {
-  try {
-    if ((request.headers.get("content-type") ?? "").includes("multipart/form-data")) {
-      const form = await request.formData();
-      const body: unknown = JSON.parse(String(form.get("data") ?? ""));
-      if (!body || typeof body !== "object") return null;
-      const file = form.get("idPhoto");
-      return { body: body as Record<string, unknown>, idPhoto: file instanceof File && file.size > 0 ? file : null };
-    }
-    const body: unknown = await request.json();
-    return body && typeof body === "object" ? { body: body as Record<string, unknown>, idPhoto: null } : null;
-  } catch {
-    return null;
-  }
-}
-
 export async function POST(request: Request) {
   const csrf = crossSiteBlocked(request);
   if (csrf) return csrf;
@@ -81,7 +43,7 @@ export async function POST(request: Request) {
   if (Number(request.headers.get("content-length") ?? 0) > MAX_REQUEST_BYTES) {
     return NextResponse.json({ error: "That photo is too large. Please try another.", field: "idPhoto" }, { status: 413 });
   }
-  const read = await readBody(request);
+  const read = await readBookingBody(request);
   if (!read) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   const { body, idPhoto } = read;
 
@@ -158,6 +120,25 @@ export async function POST(request: Request) {
     }
   }
 
+  // One upcoming appointment at a time per email address: a second one can be
+  // booked once this visit's time has passed (or after cancelling it). Moving
+  // one of your own visits is always allowed — it doesn't add one. Only
+  // reached by the inbox's owner (signed in or code-verified above), so
+  // naming the visit and its link reveals nothing they can't already see.
+  const ownMove = Boolean(moving && moving.patient.email.toLowerCase() === normalisedEmail);
+  const existing = ownMove ? null : await nextUpcomingBooking(normalisedEmail, moving?.id);
+  if (existing) {
+    const lang = isLang(body.lang) ? body.lang : "en";
+    return NextResponse.json(
+      {
+        error: t(lang).alreadyBooked(appointmentLabel(existing, lang)),
+        code: "already-booked",
+        existing: { label: appointmentLabel(existing, lang), manageToken: manageToken(existing.id) },
+      },
+      { status: 409 },
+    );
+  }
+
   // A photo ID is required — checked now, saved once the booking exists. A
   // moved visit may keep the one uploaded with the booking it replaces.
   if (idPhoto) {
@@ -171,19 +152,6 @@ export async function POST(request: Request) {
     }
   } else if (!moving?.idPhotoId) {
     return NextResponse.json({ error: "Add a photo of your ID", field: "idPhoto" }, { status: 400 });
-  }
-
-  // One person can't empty the calendar: a few upcoming visits per address.
-  // The visit being moved doesn't count — it is about to be cancelled.
-  const upcoming = (await countUpcomingBookings(normalisedEmail)) - (moving?.patient.email === normalisedEmail ? 1 : 0);
-  if (upcoming >= MAX_UPCOMING) {
-    return NextResponse.json(
-      {
-        error: `You already have ${MAX_UPCOMING} upcoming appointments. Please call the office to book more.`,
-        code: "too-many-upcoming",
-      },
-      { status: 429 },
-    );
   }
 
   // The provider on this slot must see patients for this visit reason.
@@ -262,6 +230,9 @@ export async function POST(request: Request) {
     // never throws, so a mail outage can't fail the booking.
     const emailed = await sendConfirmation(booking);
     if (emailed) await markConfirmationSent(booking.id).catch(() => undefined);
+    // The office hears about it too — when and where only, sent after the reply.
+    const from = moving;
+    after(() => notifyOffice(from ? { kind: "rescheduled", from } : { kind: "booked" }, booking));
 
     // The new time is held; now let the old one go. Cancelling is atomic, so a
     // double submit can't free the old seat twice.

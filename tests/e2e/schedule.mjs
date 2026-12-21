@@ -1,6 +1,6 @@
 // The fixed weekly schedule: weeks follow it, a changed week keeps its
 // changes, booked times survive, extra times added early are kept.
-import { addDays, arizonaToday, bookingForm, jar, mondayOf } from "./lib.mjs";
+import { addDays, arizonaToday, jar, mondayOf } from "./lib.mjs";
 
 const sig = (rows) =>
   JSON.stringify([...rows].map((row) => `${row.weekday}|${row.officeId}|${row.providerId}|${row.times.join(",")}`).sort());
@@ -34,21 +34,20 @@ export async function run({ call, check, admin }) {
   await call(A, "PUT", "/api/admin/schedule", { week: after, rows: noKyleeFri });
   check("change one week only", (await call(A, "GET", `/api/admin/schedule?week=${after}`)).data.custom === true);
 
-  const patient = jar();
-  await call(patient, "POST", "/api/auth/session", { email: "valeria.reyes@example.com", password: "Demo@2026" });
+  // Booked by the front desk (demo patients already hold an upcoming visit,
+  // and online booking allows one at a time).
   const tue = addDays(next, 1);
   const target = (await slotsOn(tue, "tate")).find((slot) => slot.time === "8:00 am");
   const booked = target
-    ? await call(patient, "POST", "/api/bookings", bookingForm({
+    ? await call(A, "POST", "/api/doctor/bookings", {
         slotId: target.id,
         reason: "OB-GYN Consultation",
         patientType: "existing",
         insurance: null,
-        patient: { email: "x@example.com", firstName: "Test", lastName: "Patient", dob: "1992-02-02", sex: "Female", phone: "(623) 555-0142" },
-        lang: "en",
-      }))
+        patient: { email: "schedule.test@example.com", firstName: "Test", lastName: "Patient", dob: "1992-02-02", sex: "Female", phone: "(623) 555-0142" },
+      })
     : { status: 0 };
-  check("a patient books Kylee next Tuesday 8:00 am", booked.status === 201, `${booked.status}`);
+  check("Kylee is booked next Tuesday 8:00 am", booked.status === 201, `${booked.status} ${booked.text?.slice(0, 120) ?? ""}`);
 
   const changed = master.map((row) =>
     row.weekday === 2 && row.providerId === "tate" ? { ...row, times: ["9:00 am", "10:00 am", "1:00 pm", "3:00 pm"] } : row,

@@ -40,10 +40,8 @@ import {
 } from "./icons";
 import { DobInput, PasswordInput } from "./form-fields";
 import PhotoField from "./PhotoField";
-import { MAX_FILE_BYTES, shrinkImage } from "@/lib/upload-limits";
-
-/** Photo formats the office stores (the same list the server accepts). */
-const ID_PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
+import AlreadyBookedNotice from "./AlreadyBookedNotice";
+import { ID_PHOTO_TYPES, MAX_FILE_BYTES, shrinkImage } from "@/lib/upload-limits";
 
 /** Three calendar weeks, Monday to Sunday, starting with this one. */
 const WINDOW = 21;
@@ -827,6 +825,8 @@ function AboutYouStep({
   const [idPhoto, setIdPhoto] = useState<File | null>(null);
   const [idMissing, setIdMissing] = useState(false);
   const idOnFile = Boolean(reschedule?.hasIdPhoto);
+  // Set when the server refuses a second upcoming appointment.
+  const [already, setAlready] = useState<{ label: string; manageToken: string } | null>(null);
 
   async function chooseIdPhoto(file: File | null) {
     setIdMissing(false);
@@ -922,6 +922,13 @@ function AboutYouStep({
       setError(data.error ?? tr.saveFailed);
       return;
     }
+    // One upcoming appointment at a time: the time picked is fine, so this
+    // isn't a lost slot — show the visit they already have instead.
+    if (response.status === 409 && data.code === "already-booked") {
+      setVerifying(false);
+      setAlready({ label: data.existing?.label ?? "", manageToken: data.existing?.manageToken ?? "" });
+      return;
+    }
     if (response.status === 409) {
       setError(data.error ?? tr.slotTaken);
       setTimeout(onSlotGone, 1500);
@@ -963,6 +970,7 @@ function AboutYouStep({
     }
     setBusy(true);
     setError("");
+    setAlready(null);
     try {
       if (user) {
         await book();
@@ -1261,6 +1269,7 @@ function AboutYouStep({
           {error}
         </p>
       )}
+      {already && <AlreadyBookedNotice {...already} className="mt-4" />}
 
       <button
         type="submit"

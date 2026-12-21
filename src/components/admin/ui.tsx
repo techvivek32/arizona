@@ -1,5 +1,7 @@
 "use client";
 
+import { phoenixDateTime } from "@/lib/phoenix-time";
+
 export const FIELD =
   "focus-ring w-full rounded-lg border border-line-strong bg-white px-3 py-2.5 text-[15px] placeholder:text-plum-soft/70";
 
@@ -30,6 +32,19 @@ export function Notice({ tone, children }: { tone: "error" | "ok"; children: Rea
     >
       {children}
     </p>
+  );
+}
+
+/** The patient changed details on this booking from My bookings. */
+export function UpdatedBadge({ at }: { at: string | null | undefined }) {
+  if (!at) return null;
+  return (
+    <span
+      title={`Updated by the patient · ${phoenixDateTime(at)}`}
+      className="inline-flex rounded-full bg-teal px-2.5 py-1 text-[12px] font-semibold text-white"
+    >
+      Updated
+    </span>
   );
 }
 

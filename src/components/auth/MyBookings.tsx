@@ -365,6 +365,10 @@ export function NextCard({ booking, ...controls }: { booking: MyBooking } & Canc
               {tr.directions}
             </a>
           )}
+          <Link href={`/my-bookings/appointments/${booking.id}/edit`} className={ACTION}>
+            <Ico name="edit" className="h-4 w-4" />
+            {tr.editDetails}
+          </Link>
           <Link href={bookHref(booking, true)} className={ACTION}>
             <Ico name="clock" className="h-4 w-4" />
             {tr.reschedule}
@@ -420,6 +424,10 @@ export function UpcomingRow({ booking, ...controls }: { booking: MyBooking } & C
             <Ico name="cal" className="h-4 w-4" />
             {tr.addToCalendar}
           </button>
+          <Link href={`/my-bookings/appointments/${booking.id}/edit`} className={ACTION}>
+            <Ico name="edit" className="h-4 w-4" />
+            {tr.editDetails}
+          </Link>
           <Link href={bookHref(booking, true)} className={ACTION}>
             <Ico name="clock" className="h-4 w-4" />
             {tr.reschedule}

@@ -8,6 +8,7 @@ import { formatDob } from "@/lib/dob";
 import { formatLong } from "@/lib/availability";
 import { addressLines, type Booking } from "@/lib/models";
 import { officeById, providerById } from "@/lib/scheduling";
+import { phoenixDateTime } from "@/lib/phoenix-time";
 
 const PREGNANT: Record<string, string> = { yes: "Yes", no: "No", "not-sure": "Not sure" };
 
@@ -122,6 +123,26 @@ export default function BookingDetail({
           {booking.status === "confirmed" ? "Confirmed" : "Cancelled"}
         </span>
       </p>
+      {booking.patientUpdatedAt && (
+        <div className="mt-3 rounded-xl border border-teal/30 bg-teal-soft px-4 py-3 text-[14px] text-plum">
+          <p>
+            <span className="mr-2 inline-flex rounded-full bg-teal px-2.5 py-0.5 text-[12px] font-semibold text-white">
+              Updated
+            </span>
+            The patient changed details on this booking from their account · last on{" "}
+            <strong>{phoenixDateTime(booking.patientUpdatedAt)}</strong> (Arizona time).
+          </p>
+          {(booking.patientUpdates ?? []).length > 0 && (
+            <ul className="mt-2 space-y-0.5 text-[13px] text-plum-soft">
+              {[...(booking.patientUpdates ?? [])].reverse().map((change) => (
+                <li key={change.at}>
+                  {phoenixDateTime(change.at)} — changed: {change.fields.join(", ")}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {canEmail && (
         <div className="mt-3">
           <EmailPatientButton booking={bookingForEmail(booking)} />

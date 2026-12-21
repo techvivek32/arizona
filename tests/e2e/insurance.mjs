@@ -8,7 +8,7 @@ export async function run({ call, check, db, admin }) {
   const A = jar();
   await call(A, "POST", "/api/admin/session", admin);
 
-  // A demo patient with nothing upcoming, so the 3-visit limit doesn't get in the way.
+  // A demo patient with nothing upcoming, so the one-at-a-time rule doesn't get in the way.
   const today = arizonaToday();
   // (Earlier suites change some demo passwords, so take one that still signs in.)
   let patient = null;
@@ -37,6 +37,13 @@ export async function run({ call, check, db, admin }) {
       lang: "en",
     }));
 
+  const listed = await book("7:45 am", { carrier: "Cigna", plan: "PPO", unlisted: true });
+  const listedDoc = listed.data?.booking ? await db.collection("bookings").findOne({ _id: new ObjectId(listed.data.booking.id) }) : null;
+  check("a carrier from our list is never marked for a check", listed.status === 201 && listedDoc?.insurance?.carrier === "Cigna" && !listedDoc.insurance.unlisted, JSON.stringify(listedDoc?.insurance));
+
+  // One upcoming visit at a time online: let this one go before the next.
+  if (listed.data?.booking?.id) await call(P, "PATCH", `/api/my/bookings/${listed.data.booking.id}`, { status: "cancelled" });
+
   const typed = await book("7:30 am", { carrier: "Banner Medicare Advantage\u0007 Dual", plan: "", memberId: "ABC 123-45", unlisted: false });
   check("a patient can book with insurance typed in by hand", typed.status === 201, `${typed.status} ${typed.text.slice(0, 160)}`);
   const typedDoc = typed.data?.booking ? await db.collection("bookings").findOne({ _id: new ObjectId(typed.data.booking.id) }) : null;
@@ -48,10 +55,6 @@ export async function run({ call, check, db, admin }) {
       typedDoc.insurance.unlisted === true,
     JSON.stringify(typedDoc?.insurance),
   );
-
-  const listed = await book("7:45 am", { carrier: "Cigna", plan: "PPO", unlisted: true });
-  const listedDoc = listed.data?.booking ? await db.collection("bookings").findOne({ _id: new ObjectId(listed.data.booking.id) }) : null;
-  check("a carrier from our list is never marked for a check", listed.status === 201 && listedDoc?.insurance?.carrier === "Cigna" && !listedDoc.insurance.unlisted, JSON.stringify(listedDoc?.insurance));
 
   const detail = await call(A, "GET", `/admin/bookings/${typed.data?.booking?.id}`);
   const detailText = detail.text.replace(/<!-- -->/g, "");

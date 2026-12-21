@@ -5,11 +5,15 @@ import ProfilePanel from "@/components/ProfilePanel";
 import ProviderSlots from "@/components/ProviderSlots";
 import { BookingProvider, type Reschedule } from "@/components/booking-context";
 import { LangProvider, LanguageToggle } from "@/components/lang-context";
-import { shortDate, t } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang-server";
 import { practice } from "@/lib/practice";
-import { getBookingByToken, getOfficeHours, getProviderReasons, hasStarted } from "@/lib/repo";
-import { arizonaTodayIso, isOfficeId, isProviderId, officeById, shortProviderName } from "@/lib/scheduling";
+import AlreadyBookedNotice from "@/components/AlreadyBookedNotice";
+import { appointmentLabel } from "@/lib/appointment-label";
+import { getUserSession } from "@/lib/auth";
+import { manageToken } from "@/lib/booking-links";
+import { getBookingByToken, getOfficeHours, getProviderReasons, hasStarted, nextUpcomingBooking } from "@/lib/repo";
+import { arizonaTodayIso, isOfficeId, isProviderId } from "@/lib/scheduling";
 
 export const metadata: Metadata = {
   title: `Book an appointment — ${practice.name}`,
@@ -60,13 +64,7 @@ export default async function BookPage({
     if (target && target.status === "confirmed" && !hasStarted(target)) {
       reschedule = {
         token,
-        label: [
-          `${shortDate(target.date, lang)} · ${target.time.toUpperCase()}`,
-          target.providerId ? shortProviderName(target.providerId) : null,
-          officeById(target.officeId)?.area ?? null,
-        ]
-          .filter(Boolean)
-          .join(" · "),
+        label: appointmentLabel(target, lang),
         reason: target.reason,
         reasonNote: target.reasonNote,
         insurance: target.insurance,
@@ -76,6 +74,11 @@ export default async function BookPage({
       };
     }
   }
+
+  // One upcoming appointment at a time online: a signed-in patient who has
+  // one is told up front (guests find out once their email is confirmed).
+  const session = reschedule ? null : await getUserSession().catch(() => null);
+  const upcoming = session ? await nextUpcomingBooking(session.email).catch(() => null) : null;
 
   return (
     <LangProvider initial={lang}>
@@ -109,6 +112,13 @@ export default async function BookPage({
               >
                 <strong>{tr.rescheduling}</strong> {tr.reschedulingNote(reschedule.label)}
               </p>
+            )}
+            {upcoming && (
+              <AlreadyBookedNotice
+                label={appointmentLabel(upcoming, lang)}
+                manageToken={manageToken(upcoming.id)}
+                className="mt-5"
+              />
             )}
 
             <div className="mt-6 max-sm:mt-4">

@@ -60,3 +60,15 @@ export function phoneHref(phone: string): string {
   const digits = phone.replace(/\D/g, "");
   return phone.trim().startsWith("+") ? `tel:+${digits}` : `tel:+1${digits}`;
 }
+
+/**
+ * A stored number back into the form's two parts: "(623) 555-0142" is a US
+ * number; "+44 20 7946 0958" carries its own country.
+ */
+export function splitPhone(stored: string | null | undefined): { country: CountryCode; number: string } {
+  const value = (stored ?? "").trim();
+  if (!value) return { country: DEFAULT_PHONE_COUNTRY, number: "" };
+  const parsed = value.startsWith("+") ? parsePhoneNumberFromString(value) : undefined;
+  if (parsed?.country) return { country: parsed.country, number: parsed.formatNational() };
+  return { country: DEFAULT_PHONE_COUNTRY, number: value };
+}
