@@ -43,14 +43,15 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
   const [filters, update] = useBookingFilters("all");
-  const [sort, setSort] = useState<"archived" | "appointment">("archived");
+  // Latest appointment date first (Dec 25, Dec 24, …) unless staff pick otherwise.
+  const [sort, setSort] = useState<"archived" | "appointment">("appointment");
   const [patientQuery, setPatientQuery] = useState("");
 
   const todayIso = arizonaTodayIso();
   const bookingRows = useMemo(() => {
     const matched = filterBookings(bookings, filters, todayIso);
     // The server sends them most recently archived first.
-    return sort === "appointment" ? matched.sort(byWhen) : matched;
+    return sort === "appointment" ? matched.sort((a, b) => byWhen(b, a)) : matched;
   }, [bookings, filters, todayIso, sort]);
   const patientRows = useMemo(() => {
     const term = patientQuery.trim().toLowerCase();
@@ -178,8 +179,8 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
               onChange={(event) => setSort(event.target.value as "archived" | "appointment")}
               className={`${FIELD} w-auto!`}
             >
+              <option value="appointment">Appointment date — latest first</option>
               <option value="archived">Recently archived first</option>
-              <option value="appointment">By appointment date</option>
             </select>
             <MatchCount rows={bookingRows} total={bookings.length} />
           </div>
