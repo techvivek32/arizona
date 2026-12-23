@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { adReport, bookingCampaign, type AdLine } from "@/lib/ad-report";
+import { adReport, bookingCampaign, withinDays, type AdLine } from "@/lib/ad-report";
 import type { AdVisitRow } from "@/lib/ad-steps";
-import { formatShort } from "@/lib/availability";
+import { addDays, formatShort } from "@/lib/availability";
 import type { MetaAdDay } from "@/lib/meta-ads";
 import { bookingPatientName, type Booking } from "@/lib/models";
 import { officeById, shortProviderName } from "@/lib/scheduling";
@@ -39,18 +39,46 @@ export default function MetaAdsReport({
   visits,
   metaRows,
   meta,
+  firstDay,
+  today,
 }: {
   bookings: Booking[];
   visits: AdVisitRow[];
   metaRows: MetaAdDay[];
   meta: MetaState;
+  /** The first and last dates there is data for (Arizona dates). */
+  firstDay: string;
+  today: string;
 }) {
   const [typed, setTyped] = useState("");
   /** null: all campaigns together. */
   const [campaign, setCampaign] = useState<string | null>(null);
+  const [from, setFrom] = useState(firstDay);
+  const [to, setTo] = useState(today);
+  // Every campaign there is, so the list stays the same whichever dates are picked.
   const campaigns = useMemo(() => adReport(allBookings, visits, metaRows).campaigns, [allBookings, visits, metaRows]);
-  const report = useMemo(() => adReport(allBookings, visits, metaRows, campaign), [allBookings, visits, metaRows, campaign]);
-  const bookings = campaign === null ? allBookings : allBookings.filter((booking) => bookingCampaign(booking) === campaign);
+  const range = useMemo(() => withinDays(allBookings, visits, metaRows, from, to), [allBookings, visits, metaRows, from, to]);
+  const report = useMemo(() => adReport(range.bookings, range.visits, range.meta, campaign), [range, campaign]);
+  const bookings = campaign === null ? range.bookings : range.bookings.filter((booking) => bookingCampaign(booking) === campaign);
+  const clamp = (day: string) => (day < firstDay ? firstDay : day > today ? today : day);
+  const pickDates = (nextFrom: string, nextTo: string) => {
+    const start = clamp(nextFrom);
+    const end = clamp(nextTo);
+    setFrom(start);
+    setTo(end < start ? start : end);
+    // A typed amount belongs to the dates it was typed for.
+    setTyped("");
+  };
+  const yesterday = addDays(today, -1);
+  const quick = [
+    { label: "Today", from: today, to: today },
+    { label: "Yesterday", from: yesterday, to: yesterday },
+    { label: "Last 7 days", from: clamp(addDays(today, -6)), to: today },
+    { label: "All dates", from: firstDay, to: today },
+  ];
+  // Early on "Last 7 days" and "All dates" can be the same: mark one only.
+  const active = quick.findLast((item) => item.from === from && item.to === to)?.label;
+  const dates = from === to ? formatShort(from) : `${formatShort(from)} – ${formatShort(to)}`;
   const { total } = report;
   const connected = meta.state === "ok";
   const amount = connected ? total.spend : Number(typed.replace(/[$,\s]/g, ""));
@@ -66,6 +94,51 @@ export default function MetaAdsReport({
 
   return (
     <div className="mt-6 space-y-5">
+      <section aria-label="Choose dates" className="rounded-2xl border border-mist bg-white p-5">
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+          <label className="text-[13px] font-semibold text-plum">
+            From
+            <input
+              type="date"
+              value={from}
+              min={firstDay}
+              max={today}
+              onChange={(event) => event.target.value && pickDates(event.target.value, to)}
+              className={`${FIELD} mt-1.5 block`}
+            />
+          </label>
+          <label className="text-[13px] font-semibold text-plum">
+            To
+            <input
+              type="date"
+              value={to}
+              min={from}
+              max={today}
+              onChange={(event) => event.target.value && pickDates(from, event.target.value)}
+              className={`${FIELD} mt-1.5 block`}
+            />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {quick.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                aria-pressed={active === item.label}
+                onClick={() => pickDates(item.from, item.to)}
+                className={`focus-ring min-h-10 rounded-full border px-4 text-[14px] font-medium transition ${
+                  active === item.label ? "border-wine bg-wine text-white" : "border-line-strong bg-white text-plum hover:bg-shell"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p role="status" className="mt-3 text-[14px] text-plum-soft">
+          Showing data from <strong className="text-plum">{dates}</strong> (Arizona time)
+        </p>
+      </section>
+
       <label className="block max-w-md text-[13px] font-semibold text-plum">
         Campaign
         <select
@@ -99,7 +172,7 @@ export default function MetaAdsReport({
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Money spent" value={connected ? money(total.spend) : "—"} note={connected ? "From Meta" : "Needs the Meta connection"} />
         <Stat label="Clicks on the ads" value={connected ? total.clicks : "—"} note={connected ? `${total.impressions.toLocaleString("en-US")} views of the ads` : "Needs the Meta connection"} />
-        <Stat label="People who visited" value={total.visit} note={`Opened the booking page from an ad, since ${VISITS_SINCE}`} />
+        <Stat label="People who visited" value={total.visit} note={`Opened the booking page from an ad (counted since ${VISITS_SINCE})`} />
         <Stat label="Confirmed bookings" value={total.booked} note={`${total.newPatients} new patients · ${total.cancelled} cancelled`} />
       </div>
 
@@ -123,7 +196,7 @@ export default function MetaAdsReport({
             ))}
           </ul>
           <p className="mt-3 text-[12px] text-plum-soft">
-            Since {VISITS_SINCE}. Each person counts once a day. Signed-in patients don&apos;t need the email code.
+            Counted since {VISITS_SINCE}. Each person counts once a day. Signed-in patients don&apos;t need the email code.
           </p>
         </section>
 
@@ -131,7 +204,7 @@ export default function MetaAdsReport({
           <h2 className="text-[12px] font-semibold uppercase tracking-wide text-plum-soft">Cost per booking</h2>
           {!connected && (
             <label className="mt-3 block text-[13px] font-semibold text-plum">
-              Amount spent on Meta since Dec 21, 2026, in dollars (isn&apos;t saved)
+              Amount spent on Meta for these dates, in dollars (isn&apos;t saved)
               <input
                 inputMode="decimal"
                 value={typed}
@@ -158,15 +231,15 @@ export default function MetaAdsReport({
       </div>
 
       {campaign === null && (
-        <Lines title="By campaign" first="Campaign" lines={campaigns} connected={connected} empty="Nothing from an ad yet." />
+        <Lines title="By campaign" first="Campaign" lines={report.campaigns} connected={connected} empty="Nothing for these dates." />
       )}
-      <Lines title="By ad" first="Ad" lines={report.ads} connected={connected} empty="Nothing from an ad yet." />
+      <Lines title="By ad" first="Ad" lines={report.ads} connected={connected} empty="Nothing for these dates." />
       <Lines
         title="By day"
         first="Day"
         lines={report.days.map((line) => ({ ...line, title: formatShort(line.key) }))}
         connected={connected}
-        empty="Nothing from an ad yet."
+        empty="Nothing for these dates."
       />
 
       <p className="text-[13px] text-plum-soft">
@@ -243,7 +316,7 @@ export default function MetaAdsReport({
             {bookings.length === 0 && (
               <tr>
                 <td colSpan={7} className="px-4 py-10 text-center text-plum-soft">
-                  No bookings from {campaign === null ? "Meta ads" : "this campaign"} since Dec 21, 2026 yet. They show up here as soon as someone books after
+                  No bookings from {campaign === null ? "Meta ads" : "this campaign"} for these dates. They show up here as soon as someone books after
                   clicking an ad.
                 </td>
               </tr>

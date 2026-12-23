@@ -13,7 +13,8 @@ export async function run({ call, check, db, admin }) {
   // An upcoming visit, given health answers from an "earlier check-in".
   const found = await db.collection("bookings").findOne(
     // Any upcoming English visit — its earlier answers are set just below.
-    { status: "confirmed", lang: { $ne: "es" }, date: { $gt: arizonaToday() } },
+    // Not one with its ID photo already on file: that offers "Take a new photo" instead.
+    { status: "confirmed", lang: { $ne: "es" }, date: { $gt: arizonaToday() }, idPhotoId: { $exists: false } },
     { sort: { date: 1 } },
   );
   check("there is an upcoming visit with an earlier check-in to test with", Boolean(found));

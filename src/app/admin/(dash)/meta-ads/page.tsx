@@ -17,10 +17,11 @@ const SINCE_DAY = "2026-12-21";
 /** What our Facebook and Instagram ads cost, who they brought to /book, and who booked. */
 export default async function MetaAdsPage() {
   const admin = await requireAdminPage();
+  const today = arizonaTodayIso();
   const [bookings, visits, meta] = await Promise.all([
     listMetaAdBookings(SINCE),
     listAdVisits(SINCE_DAY),
-    metaAdNumbers(SINCE_DAY, arizonaTodayIso()),
+    metaAdNumbers(SINCE_DAY, today),
   ]);
   await audit(admin, "metaads.list");
 
@@ -29,11 +30,13 @@ export default async function MetaAdsPage() {
       <h1 className="font-display text-[1.9rem] font-semibold">Patients from Meta ads</h1>
       <p className="mt-1 max-w-[75ch] text-plum-soft">
         What the Facebook and Instagram ads cost, how many people they brought to the booking page, and who
-        booked (including bookings later moved to the Archive). <strong className="text-plum">Data from Dec 21, 2026.</strong>
+        booked (including bookings later moved to the Archive).
       </p>
       <MetaAdsReport
         bookings={bookings}
         visits={visits}
+        firstDay={SINCE_DAY}
+        today={today}
         metaRows={meta.state === "ok" ? meta.rows : []}
         meta={meta.state === "ok" ? { state: "ok", fetchedAt: meta.fetchedAt } : meta}
       />

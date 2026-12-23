@@ -28,6 +28,16 @@ export const arizonaDay = (iso: string) => new Date(Date.parse(iso) - 7 * 3_600_
 /** The campaign a booking came from, spelled the way the report groups it ("" when not recorded). */
 export const bookingCampaign = (booking: Booking) => cleanCampaign(booking.source?.campaign);
 
+/** Only what happened from one Arizona date to another, both included. */
+export function withinDays(bookings: Booking[], visits: AdVisitRow[], meta: MetaAdDay[], from: string, to: string) {
+  const inside = (day: string) => day >= from && day <= to;
+  return {
+    bookings: bookings.filter((booking) => booking.createdAt && inside(arizonaDay(booking.createdAt))),
+    visits: visits.filter((row) => inside(row.day)),
+    meta: meta.filter((row) => inside(row.day)),
+  };
+}
+
 /** Everything added up, or just one campaign's share when `only` is given. */
 export function adReport(bookings: Booking[], visits: AdVisitRow[], meta: MetaAdDay[], only: string | null = null) {
   const total = zero();

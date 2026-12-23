@@ -1,7 +1,7 @@
 /** Admin → Meta ads: our visits, Meta's numbers and the bookings added up.  npm test */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { adReport } from "@/lib/ad-report";
+import { adReport, withinDays } from "@/lib/ad-report";
 import { firstToday } from "@/lib/ad-steps";
 import { toAdDay } from "@/lib/meta-ads";
 import type { Booking } from "@/lib/models";
@@ -43,6 +43,19 @@ describe("Meta ads report", () => {
     const video = adReport(bookings, visits, rows, "Video");
     assert.deepEqual([video.total.spend, video.total.visit, video.total.booked, video.ads.length], [15, 6, 1, 1]);
     assert.equal(adReport(bookings, visits, rows, "").total.booked, 1);
+  });
+
+  it("keeps only the picked dates, by Arizona time", () => {
+    const visit = (day: string) => ({ day, campaign: "Dec", ad: "A", visit: 1, time: 0, form: 0, code: 0 });
+    const picked = withinDays(
+      // 05:00 UTC on the 24th is the 23rd in Arizona; 08:00 UTC is the 24th.
+      [booking({ createdAt: "2026-12-24T05:00:00Z" }), booking({ createdAt: "2026-12-24T08:00:00Z" })],
+      [visit("2026-12-22"), visit("2026-12-23"), visit("2026-12-24")],
+      [toAdDay({ date_start: "2026-12-22", spend: "9" }), toAdDay({ date_start: "2026-12-23", spend: "4" })],
+      "2026-12-23",
+      "2026-12-23",
+    );
+    assert.deepEqual([picked.bookings.length, picked.visits.length, picked.meta.map((row) => row.spend)], [1, 1, [4]]);
   });
 
   it("counts a step once a day per browser", () => {
