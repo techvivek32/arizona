@@ -51,6 +51,7 @@ import {
   saveDraftPhoto,
   type DraftForm,
 } from "@/lib/booking-draft";
+import { countAdStep } from "@/lib/ad-steps";
 
 /** Three calendar weeks, Monday to Sunday, starting with this one. */
 const WINDOW = 21;
@@ -146,6 +147,13 @@ export default function BookingFlowModal({
     }
     saveDraft({ picked, step, reason, reasonNote, insurance, insuranceChosen, patientType });
   }, [reschedule, step, picked, reason, reasonNote, insurance, insuranceChosen, patientType]);
+
+  // Visitors from a Meta ad: how far they get, as daily totals (Admin → Meta ads).
+  useEffect(() => {
+    if (reschedule) return;
+    if (step === "visit") countAdStep("time");
+    if (step === "about") countAdStep("form");
+  }, [reschedule, step]);
 
   // Closed on purpose: don't pop the form open again on the next visit. What
   // they typed in "about you" stays, ready for whichever time they pick next.
@@ -979,7 +987,10 @@ function AboutYouStep({
       setCooldown(45);
       setNotice(data.devCode ? tr.verifyDev(data.devCode) : tr.verifySent(form.email));
       // If the page reloads while they fetch the code, it reopens on the code box.
-      if (!reschedule) saveDraft({ codeSentAt: Date.now() });
+      if (!reschedule) {
+        saveDraft({ codeSentAt: Date.now() });
+        countAdStep("code");
+      }
     } catch {
       setError(tr.serverDown);
     } finally {

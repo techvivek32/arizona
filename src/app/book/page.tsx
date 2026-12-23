@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import Image from "next/image";
 import Link from "next/link";
 import MetaOfferBanner from "@/components/MetaOfferBanner";
+import AdVisit from "@/components/analytics/AdVisit";
 import { adSourceFromCookies, cleanChannel, SOURCE_COOKIE } from "@/lib/ad-source";
 import ProfilePanel from "@/components/ProfilePanel";
 import ProviderSlots from "@/components/ProviderSlots";
@@ -141,6 +142,7 @@ export default async function BookPage({
                 className="mt-5"
               />
             )}
+            {fromMeta && <AdVisit />}
             {fromMeta && !upcoming && <MetaOfferBanner lang={lang} className="mt-5 max-sm:mt-4" />}
 
             <div className="mt-6 max-sm:mt-4">

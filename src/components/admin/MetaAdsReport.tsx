@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import type { AdLine, AdTotals } from "@/lib/ad-report";
 import { formatShort } from "@/lib/availability";
 import { bookingPatientName, type Booking } from "@/lib/models";
 import { officeById, shortProviderName } from "@/lib/scheduling";
@@ -21,116 +22,120 @@ const bookedAt = (iso: string) =>
       })
     : "—";
 
-type AdRow = { campaign: string; ad: string; bookings: number; confirmed: number; newPatients: number };
+/** Visits have been counted since this day; before it only bookings (and Meta's own numbers) are known. */
+const VISITS_SINCE = "Dec 23, 2026";
+
+type MetaState = { state: "off" } | { state: "error"; message: string } | { state: "ok"; fetchedAt: string };
 
 /**
- * Admin → Meta ads. The bookings that came from a Facebook or Instagram ad,
- * per ad, and the cost per booking once the Ads Manager spend is typed in.
- * Only confirmed bookings count toward the cost; the spend is never saved.
+ * Admin → Meta ads: spend and clicks from Meta, visits and form steps counted
+ * by our own site, and the bookings themselves. Without the Meta connection
+ * the spend can be typed in instead (never saved).
  */
-export default function MetaAdsReport({ bookings }: { bookings: Booking[] }) {
-  const [spent, setSpent] = useState("");
+export default function MetaAdsReport({
+  bookings,
+  report,
+  meta,
+}: {
+  bookings: Booking[];
+  report: { total: AdTotals; ads: AdLine[]; days: AdLine[] };
+  meta: MetaState;
+}) {
+  const [typed, setTyped] = useState("");
+  const { total } = report;
+  const connected = meta.state === "ok";
+  const amount = connected ? total.spend : Number(typed.replace(/[$,\s]/g, ""));
+  const hasAmount = Number.isFinite(amount) && amount > 0;
+  const per = (count: number) => (hasAmount && count ? money(amount / count) : "—");
 
-  const confirmed = bookings.filter((booking) => booking.status === "confirmed");
-  const newPatients = confirmed.filter((booking) => booking.patientType === "new").length;
-  const cancelled = bookings.length - confirmed.length;
-
-  const perAd = useMemo(() => {
-    const rows = new Map<string, AdRow>();
-    for (const booking of bookings) {
-      const campaign = booking.source?.campaign ?? "—";
-      const ad = booking.source?.ad ?? "Ad not recorded";
-      const key = `${campaign}|${ad}`;
-      const row = rows.get(key) ?? { campaign, ad, bookings: 0, confirmed: 0, newPatients: 0 };
-      row.bookings += 1;
-      if (booking.status === "confirmed") {
-        row.confirmed += 1;
-        if (booking.patientType === "new") row.newPatients += 1;
-      }
-      rows.set(key, row);
-    }
-    return [...rows.values()].sort((a, b) => b.confirmed - a.confirmed || a.ad.localeCompare(b.ad));
-  }, [bookings]);
-
-  const amount = Number(spent.replace(/[$,\s]/g, ""));
-  const hasAmount = spent.trim() !== "" && Number.isFinite(amount) && amount > 0;
+  const steps = [
+    { label: "Opened the booking page", value: total.visit },
+    { label: "Picked a time", value: total.time },
+    { label: "Reached the form", value: total.form },
+    { label: "Asked for the email code", value: total.code },
+  ];
 
   return (
     <div className="mt-6 space-y-5">
+      {meta.state === "ok" ? (
+        <p className="text-[13px] text-plum-soft">Meta numbers updated {bookedAt(meta.fetchedAt)}.</p>
+      ) : (
+        <p role="status" className="rounded-xl border border-line-strong bg-shell px-4 py-3 text-[14px] text-plum">
+          {meta.state === "off"
+            ? "Not connected to Meta yet, so money spent, views and clicks don't show. Visits and bookings below are counted by our own site."
+            : `${meta.message} Visits and bookings below are counted by our own site and are up to date.`}
+        </p>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Confirmed bookings" value={confirmed.length} note="These count toward cost per booking" />
-        <Stat label="New patients" value={newPatients} note="Confirmed bookings by new patients" />
-        <Stat label="Cancelled" value={cancelled} note="Not counted in the cost" />
-        <Stat label="All bookings" value={bookings.length} note="Confirmed and cancelled" />
+        <Stat label="Money spent" value={connected ? money(total.spend) : "—"} note={connected ? "From Meta" : "Needs the Meta connection"} />
+        <Stat label="Clicks on the ads" value={connected ? total.clicks : "—"} note={connected ? `${total.impressions.toLocaleString("en-US")} views of the ads` : "Needs the Meta connection"} />
+        <Stat label="People who visited" value={total.visit} note={`Opened the booking page from an ad, since ${VISITS_SINCE}`} />
+        <Stat label="Confirmed bookings" value={total.booked} note={`${total.newPatients} new patients · ${total.cancelled} cancelled`} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="rounded-2xl border border-mist bg-white p-5">
+          <h2 className="text-[12px] font-semibold uppercase tracking-wide text-plum-soft">How far they got</h2>
+          <ul className="mt-3 space-y-3">
+            {steps.map((item) => (
+              <li key={item.label}>
+                <div className="flex justify-between gap-3 text-[14px]">
+                  <span>{item.label}</span>
+                  <span className="font-semibold tabular-nums">{item.value}</span>
+                </div>
+                <div className="mt-1 h-2 overflow-hidden rounded-full bg-shell">
+                  <div
+                    className="h-full rounded-full bg-wine"
+                    style={{ width: `${total.visit ? Math.min(100, (item.value / total.visit) * 100) : 0}%` }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-[12px] text-plum-soft">
+            Since {VISITS_SINCE}. Each person counts once a day. Signed-in patients don&apos;t need the email code.
+          </p>
+        </section>
+
         <section className="rounded-2xl border border-mist bg-white p-5">
           <h2 className="text-[12px] font-semibold uppercase tracking-wide text-plum-soft">Cost per booking</h2>
-          <label className="mt-3 block text-[13px] font-semibold text-plum">
-            Amount spent on Meta, in dollars
-            <input
-              inputMode="decimal"
-              value={spent}
-              onChange={(event) => setSpent(event.target.value)}
-              placeholder="e.g. 210"
-              className={`${FIELD} mt-1.5 block max-w-[12rem]`}
-            />
-          </label>
-          <p className="mt-1.5 text-[12px] text-plum-soft">
-            Copy &ldquo;Amount spent&rdquo; from Ads Manager for Dec 21, 2026 onward, the same dates as this page. It
-            isn&apos;t saved.
-          </p>
+          {!connected && (
+            <label className="mt-3 block text-[13px] font-semibold text-plum">
+              Amount spent on Meta since Dec 21, 2026, in dollars (isn&apos;t saved)
+              <input
+                inputMode="decimal"
+                value={typed}
+                onChange={(event) => setTyped(event.target.value)}
+                placeholder="e.g. 210"
+                className={`${FIELD} mt-1.5 block max-w-[12rem]`}
+              />
+            </label>
+          )}
           <dl className="mt-4 grid grid-cols-2 gap-3">
             <div>
               <dt className="text-[12px] font-semibold text-plum-soft">Per confirmed booking</dt>
-              <dd className="mt-1 font-display text-[1.9rem] leading-none tabular-nums text-plum">
-                {hasAmount && confirmed.length ? money(amount / confirmed.length) : "—"}
-              </dd>
+              <dd className="mt-1 font-display text-[1.9rem] leading-none tabular-nums text-plum">{per(total.booked)}</dd>
             </div>
             <div>
               <dt className="text-[12px] font-semibold text-plum-soft">Per new patient</dt>
-              <dd className="mt-1 font-display text-[1.9rem] leading-none tabular-nums text-plum">
-                {hasAmount && newPatients ? money(amount / newPatients) : "—"}
-              </dd>
+              <dd className="mt-1 font-display text-[1.9rem] leading-none tabular-nums text-plum">{per(total.newPatients)}</dd>
             </div>
           </dl>
-          {hasAmount && confirmed.length === 0 && (
+          {hasAmount && total.booked === 0 && (
             <p className="mt-2 text-[12px] text-plum-soft">No confirmed bookings yet, so there is nothing to divide by.</p>
           )}
         </section>
-
-        <section className="rounded-2xl border border-mist bg-white p-5">
-          <h2 className="text-[12px] font-semibold uppercase tracking-wide text-plum-soft">By ad</h2>
-          {perAd.length === 0 ? (
-            <p className="mt-3 text-[14px] text-plum-soft">No bookings from an ad yet.</p>
-          ) : (
-            <table className="mt-2 w-full text-left text-[14px]">
-              <thead className="text-[11px] uppercase tracking-wide text-plum-soft">
-                <tr>
-                  <th className="py-2 pr-3 font-semibold">Ad</th>
-                  <th className="py-2 pr-3 text-right font-semibold">Confirmed</th>
-                  <th className="py-2 pr-3 text-right font-semibold">New patients</th>
-                  <th className="py-2 text-right font-semibold">All</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-mist">
-                {perAd.map((row) => (
-                  <tr key={`${row.campaign}|${row.ad}`}>
-                    <td className="py-2 pr-3">
-                      <p className="font-semibold">{row.ad}</p>
-                      <p className="text-[12px] text-plum-soft">{row.campaign}</p>
-                    </td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{row.confirmed}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{row.newPatients}</td>
-                    <td className="py-2 text-right tabular-nums">{row.bookings}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
       </div>
+
+      <Lines title="By ad" first="Ad" lines={report.ads} connected={connected} empty="Nothing from an ad yet." />
+      <Lines
+        title="By day"
+        first="Day"
+        lines={report.days.map((line) => ({ ...line, title: formatShort(line.key) }))}
+        connected={connected}
+        empty="Nothing from an ad yet."
+      />
 
       <p className="text-[13px] text-plum-soft">
         A booking counts here when it is made in the same browser within 30 days of clicking the ad. Phone calls from
@@ -218,7 +223,74 @@ export default function MetaAdsReport({ bookings }: { bookings: Booking[] }) {
   );
 }
 
-function Stat({ label, value, note }: { label: string; value: number; note: string }) {
+function Lines({
+  title,
+  first,
+  lines,
+  connected,
+  empty,
+}: {
+  title: string;
+  first: string;
+  lines: AdLine[];
+  connected: boolean;
+  empty: string;
+}) {
+  const columns: { label: string; value: (line: AdLine) => string | number }[] = [
+    ...(connected
+      ? [
+          { label: "Spent", value: (line: AdLine) => money(line.spend) },
+          { label: "Views", value: (line: AdLine) => line.impressions.toLocaleString("en-US") },
+          { label: "Clicks", value: (line: AdLine) => line.clicks },
+        ]
+      : []),
+    { label: "Visited", value: (line) => line.visit },
+    { label: "Picked a time", value: (line) => line.time },
+    { label: "Reached form", value: (line) => line.form },
+    { label: "Booked", value: (line) => line.booked },
+    { label: "Cancelled", value: (line) => line.cancelled },
+  ];
+  return (
+    <section className="rounded-2xl border border-mist bg-white p-5">
+      <h2 className="text-[12px] font-semibold uppercase tracking-wide text-plum-soft">{title}</h2>
+      {lines.length === 0 ? (
+        <p className="mt-3 text-[14px] text-plum-soft">{empty}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="mt-2 w-full min-w-[640px] text-left text-[14px]">
+            <thead className="text-[11px] uppercase tracking-wide text-plum-soft">
+              <tr>
+                <th className="py-2 pr-3 font-semibold">{first}</th>
+                {columns.map((column) => (
+                  <th key={column.label} className="py-2 pl-3 text-right font-semibold">
+                    {column.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-mist">
+              {lines.map((line) => (
+                <tr key={line.key}>
+                  <td className="py-2 pr-3">
+                    <p className="font-semibold">{line.title}</p>
+                    {line.note && <p className="text-[12px] text-plum-soft">{line.note}</p>}
+                  </td>
+                  {columns.map((column) => (
+                    <td key={column.label} className="py-2 pl-3 text-right tabular-nums">
+                      {column.value(line)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Stat({ label, value, note }: { label: string; value: number | string; note: string }) {
   return (
     <div className="rounded-2xl border border-mist bg-white p-5">
       <p className="text-[12px] font-semibold uppercase tracking-wide text-plum-soft">{label}</p>

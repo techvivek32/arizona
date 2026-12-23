@@ -1,0 +1,43 @@
+/** Admin → Meta ads: our visits, Meta's numbers and the bookings added up.  npm test */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { adReport } from "@/lib/ad-report";
+import { firstToday } from "@/lib/ad-steps";
+import { toAdDay } from "@/lib/meta-ads";
+import type { Booking } from "@/lib/models";
+
+const booking = (over: object) =>
+  ({ status: "confirmed", patientType: "new", createdAt: "2026-12-23T18:00:00Z", source: { channel: "meta", campaign: "Dec", ad: "Test - EN" }, ...over }) as unknown as Booking;
+
+describe("Meta ads report", () => {
+  it("reads one of Meta's rows", () => {
+    assert.deepEqual(
+      toAdDay({ date_start: "2026-12-23", campaign_name: "Dec", ad_name: "Test - EN", spend: "12.34", impressions: "900", inline_link_clicks: "20", actions: [{ action_type: "link_click", value: "21" }, { action_type: "landing_page_view", value: "18" }] }),
+      { day: "2026-12-23", campaign: "Dec", ad: "Test - EN", spend: 12.34, impressions: 900, clicks: 20, pageViews: 18 },
+    );
+    assert.equal(toAdDay({}).spend, 0);
+  });
+
+  it("puts the same ad's spend, visits and bookings on one line", () => {
+    const { total, ads, days } = adReport(
+      [booking({}), booking({ status: "cancelled" }), booking({ patientType: "existing", createdAt: "2026-12-24T05:00:00Z" })],
+      [{ day: "2026-12-23", campaign: "Dec", ad: "Test - EN", visit: 10, time: 5, form: 4, code: 3 }],
+      [toAdDay({ date_start: "2026-12-23", campaign_name: "Dec", ad_name: "Test - EN!", spend: "20", impressions: "100", inline_link_clicks: "12" })],
+    );
+    assert.equal(ads.length, 1);
+    assert.deepEqual(ads[0].title, "Test - EN");
+    // 05:00 UTC on the 24th is still the 23rd in Arizona.
+    assert.deepEqual(days.map((day) => day.key), ["2026-12-23"]);
+    assert.deepEqual(total, { spend: 20, impressions: 100, clicks: 12, visit: 10, time: 5, form: 4, code: 3, booked: 2, newPatients: 1, cancelled: 1 });
+  });
+
+  it("counts a step once a day per browser", () => {
+    const kept = new Map<string, string>();
+    const store = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
+    assert.equal(firstToday("visit", "2026-12-23", store), true);
+    assert.equal(firstToday("visit", "2026-12-23", store), false);
+    assert.equal(firstToday("form", "2026-12-23", store), true);
+    assert.equal(firstToday("visit", "2026-12-24", store), true);
+    assert.equal(firstToday("visit", "2026-12-24", null), true);
+  });
+});

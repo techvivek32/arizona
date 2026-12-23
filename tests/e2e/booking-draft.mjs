@@ -177,6 +177,11 @@ export async function run({ check, base, db, mailDir }) {
     await reload();
     await sleep(1500);
     check("the form does not reopen after booking", !(await js(`!!document.querySelector('[role=dialog]')`)));
+    const counted = await db.collection("ad_visits").find().toArray();
+    const sum = (step) => counted.reduce((total, row) => total + (row[step] ?? 0), 0);
+    check("the ad visitor counts once at each step, however often the page reloads",
+      ["visit", "time", "form", "code"].every((step) => sum(step) === 1), JSON.stringify(counted));
+    check("…and only totals are stored", counted.every((row) => Object.keys(row).every((key) => ["_id", "day", "campaign", "ad", "visit", "time", "form", "code"].includes(key))));
     check("no JS errors", errors.length === 0, errors.join(" | "));
     ws.close();
   } finally {
