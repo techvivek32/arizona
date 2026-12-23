@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Image from "next/image";
 import Link from "next/link";
+import MetaOfferBanner from "@/components/MetaOfferBanner";
+import { adSourceFromCookies, cleanChannel, SOURCE_COOKIE } from "@/lib/ad-source";
 import ProfilePanel from "@/components/ProfilePanel";
 import ProviderSlots from "@/components/ProviderSlots";
 import { BookingProvider, type Reschedule } from "@/components/booking-context";
@@ -80,6 +83,22 @@ export default async function BookPage({
   const session = reschedule ? null : await getUserSession().catch(() => null);
   const upcoming = session ? await nextUpcomingBooking(session.email).catch(() => null) : null;
 
+  // Came from our Facebook / Instagram ad ("Free pregnancy test"): this click
+  // (utm_source / fbclid on the link) or an earlier one (the proxy's cookies).
+  const jar = await cookies();
+  const adCookies = [SOURCE_COOKIE, "awsp_fbclid"]
+    .map((name) => {
+      const value = jar.get(name)?.value;
+      return value ? `${name}=${value}` : "";
+    })
+    .filter(Boolean)
+    .join("; ");
+  const fromMeta =
+    !reschedule &&
+    (cleanChannel(first("utm_source")) === "meta" ||
+      Boolean(first("fbclid")) ||
+      adSourceFromCookies(adCookies)?.channel === "meta");
+
   return (
     <LangProvider initial={lang}>
       <BookingProvider
@@ -89,6 +108,8 @@ export default async function BookPage({
         initialOfficeId={isOfficeId(office) ? office : "any"}
         initialProviderId={isProviderId(provider) ? provider : "any"}
         initialReschedule={reschedule}
+        // The ad offers a free pregnancy test: start on that reason (still changeable).
+        initialReason={fromMeta ? "Pregnancy Test" : undefined}
       >
         <div lang={lang} className="min-h-screen bg-cream text-ink">
           {/* Phones (max-sm) get a tighter header so the first open times show
@@ -120,6 +141,7 @@ export default async function BookPage({
                 className="mt-5"
               />
             )}
+            {fromMeta && !upcoming && <MetaOfferBanner lang={lang} className="mt-5 max-sm:mt-4" />}
 
             <div className="mt-6 max-sm:mt-4">
               <div className="flex gap-5 max-sm:gap-4">
@@ -140,7 +162,13 @@ export default async function BookPage({
                     </p>
                     {/* Phones: each office's address is one tap away in the tabs below. */}
                     <p className="mt-0.5 text-[16px] text-ink-soft max-sm:hidden">{practice.addressLine}</p>
-                    <p className="mt-2 text-[15px] font-medium text-teal max-sm:mt-1 max-sm:text-[14px]">
+                    {/* Ad visitors on phones have the offer banner above instead, so
+                        the first open times still fit on the first screen. */}
+                    <p
+                      className={`mt-2 text-[15px] font-medium text-teal max-sm:mt-1 max-sm:text-[14px] ${
+                        fromMeta ? "max-sm:hidden" : ""
+                      }`}
+                    >
                       {tr.bookSubtitle}
                     </p>
                   </div>

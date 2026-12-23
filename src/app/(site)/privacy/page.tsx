@@ -219,6 +219,14 @@ export default async function PrivacyPage() {
                 ads help people find care. It is kept in our own records and never shared.
               </>,
               <>
+                <code className="rounded bg-shell px-1.5 py-0.5 text-[0.9em]">awsp_booking_draft</code> —
+                not a cookie but your browser&rsquo;s own storage: while you fill in the booking form,
+                what you type (and your ID photo) is kept on your device only, so a page reload
+                doesn&rsquo;t empty the form. It is never sent anywhere until you book, and it is
+                deleted when the booking goes through, when you tap &ldquo;Start over&rdquo;, or
+                after two hours.
+              </>,
+              <>
                 <code className="rounded bg-shell px-1.5 py-0.5 text-[0.9em]">_ga</code> and <code className="rounded bg-shell px-1.5 py-0.5 text-[0.9em]">_ga_*</code> — set by Google Analytics to count visits
                 to our public pages.
               </>,

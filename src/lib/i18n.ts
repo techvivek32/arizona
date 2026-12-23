@@ -26,6 +26,10 @@ const en = {
   // booking card
   bookTitle: "Book an appointment",
   bookSubtitle: "Pick a time — no account needed to look.",
+  // /book, for visitors from the free-pregnancy-test ads on Facebook / Instagram
+  metaOfferTitle: "Free pregnancy test",
+  metaOfferBody: "AHCCCS and most insurance accepted.",
+  metaOfferCall: (phone: string) => `Prefer to call? ${phone} · Mon–Fri 8–5`,
   backHome: "Home",
   schedulingDetails: "Scheduling details",
   visitReason: "Visit reason",
@@ -146,6 +150,9 @@ const en = {
   resend: "Send a new code",
   resendIn: (s: number) => `New code in ${s}s`,
   changeEmail: "Use a different email",
+  // The booking form put back after the page reloaded (kept on the device)
+  draftKept: "We kept what you typed earlier.",
+  startOver: "Start over",
   sending: "Sending…",
   sendCodeFailed: "Could not send the code",
   codeWrong: "That code isn't right",
@@ -399,6 +406,9 @@ const es: Dict = {
 
   bookTitle: "Reserve una cita",
   bookSubtitle: "Elija un horario — no necesita una cuenta para ver.",
+  metaOfferTitle: "Prueba de embarazo gratis",
+  metaOfferBody: "Aceptamos AHCCCS y la mayoría de los seguros.",
+  metaOfferCall: (phone) => `¿Prefiere llamar? ${phone} · lun–vie 8–5`,
   backHome: "Inicio",
   schedulingDetails: "Detalles de la cita",
   visitReason: "Motivo de la consulta",
@@ -515,6 +525,8 @@ const es: Dict = {
   resend: "Enviar un código nuevo",
   resendIn: (s) => `Código nuevo en ${s}s`,
   changeEmail: "Usar otro correo",
+  draftKept: "Guardamos lo que escribió antes.",
+  startOver: "Empezar de nuevo",
   sending: "Enviando…",
   sendCodeFailed: "No se pudo enviar el código",
   codeWrong: "Ese código no es correcto",

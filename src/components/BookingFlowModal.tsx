@@ -42,6 +42,15 @@ import { DobInput, PasswordInput } from "./form-fields";
 import PhotoField from "./PhotoField";
 import AlreadyBookedNotice from "./AlreadyBookedNotice";
 import { ID_PHOTO_TYPES, MAX_FILE_BYTES, shrinkImage } from "@/lib/upload-limits";
+import {
+  clearDraft,
+  codeStillGood,
+  loadDraft,
+  loadDraftPhoto,
+  saveDraft,
+  saveDraftPhoto,
+  type DraftForm,
+} from "@/lib/booking-draft";
 
 /** Three calendar weeks, Monday to Sunday, starting with this one. */
 const WINDOW = 21;
@@ -74,17 +83,22 @@ function addressFor(officeId: string | null): string {
 export default function BookingFlowModal({
   initialIso,
   initialSlot = null,
+  initialStep = null,
   onClose,
 }: {
   initialIso: string | null;
   /** A time picked before the modal opened — start at "about you". */
   initialSlot?: PreselectedSlot | null;
+  /** Reopening a booking put back from the kept form: the step the patient was on. */
+  initialStep?: "visit" | "about" | null;
   onClose: () => void;
 }) {
   const {
     todayIso,
     reason,
+    reasonNote,
     insurance,
+    insuranceChosen,
     patientType,
     officeId,
     providerId,
@@ -98,7 +112,7 @@ export default function BookingFlowModal({
   /** Bumped when fresh times arrive, so the week board starts again on their first open week. */
   const [loads, setLoads] = useState(0);
   const [loadError, setLoadError] = useState("");
-  const [step, setStep] = useState<Step>(initialSlot ? "visit" : "details");
+  const [step, setStep] = useState<Step>(initialSlot ? (initialStep ?? "visit") : "details");
   const [picked, setPicked] = useState<Picked | null>(() =>
     initialSlot
       ? {
@@ -121,13 +135,36 @@ export default function BookingFlowModal({
     body.current?.scrollTo({ top: 0 });
   }, [step]);
 
+  // Keep the time and visit details on this device while the patient books,
+  // so a reload (Facebook's in-app browser, checking email for the code) puts
+  // them back where they were. Not for a reschedule: that starts from the visit.
+  useEffect(() => {
+    if (reschedule || step === "done") return;
+    if (step === "details" || !picked) {
+      saveDraft({ picked: undefined, step: undefined });
+      return;
+    }
+    saveDraft({ picked, step, reason, reasonNote, insurance, insuranceChosen, patientType });
+  }, [reschedule, step, picked, reason, reasonNote, insurance, insuranceChosen, patientType]);
+
+  // Closed on purpose: don't pop the form open again on the next visit. What
+  // they typed in "about you" stays, ready for whichever time they pick next.
+  const close = () => {
+    if (step !== "done" && !reschedule) saveDraft({ picked: undefined, step: undefined });
+    onClose();
+  };
+  const closeRef = useRef(close);
+  useEffect(() => {
+    closeRef.current = close;
+  });
+
   useEffect(() => {
     const onEsc = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") closeRef.current();
     };
     document.addEventListener("keydown", onEsc);
     return () => document.removeEventListener("keydown", onEsc);
-  }, [onClose]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -157,6 +194,8 @@ export default function BookingFlowModal({
    */
   /** The server books the new time and cancels the old one in one request. */
   async function finishBooking(next: Result) {
+    // Booked: nothing of the form stays on this device.
+    clearDraft();
     bumpVersion();
     setResult(next);
     if (reschedule) {
@@ -184,7 +223,7 @@ export default function BookingFlowModal({
     <div
       className="fixed inset-0 z-[90] flex items-end justify-center bg-ink/50 p-0 sm:items-center sm:p-6"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) close();
       }}
     >
       <div
@@ -205,7 +244,7 @@ export default function BookingFlowModal({
           </h2>
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             aria-label={tr.close}
             className="focus-ring -mr-1 rounded-full p-1.5 text-ink transition hover:bg-cream-deep"
           >
@@ -787,18 +826,13 @@ function AboutYouStep({
   onSlotGone: () => void;
 }) {
   const { user } = useSession();
-  const { reschedule, reasonNote } = useBooking();
+  const { reschedule, reasonNote, setReasonNote } = useBooking();
   const { lang, tr } = useLang();
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  // Guests prove their email with a code before the booking is saved.
-  const [verifying, setVerifying] = useState(false);
-  const [code, setCode] = useState("");
-  const [cooldown, setCooldown] = useState(0);
   // Signed-in patients get their details filled in — still editable.
-  const [form, setForm] = useState(() => {
+  function blankForm() {
     const [firstName = "", ...restOfName] = (user?.name ?? "").trim().split(/\s+/);
     // Moving a visit: the address from that booking, still editable.
     const home = reschedule?.address;
@@ -819,36 +853,104 @@ function AboutYouStep({
       genderIdentity: "",
       pronouns: "",
     };
+  }
+  // What this patient already typed on this device (see src/lib/booking-draft.ts).
+  // Read once: this step only ever renders in the browser. Never for a
+  // reschedule, nor another person's form when someone is signed in.
+  const [kept] = useState(() => {
+    if (reschedule) return null;
+    const draft = loadDraft();
+    const typed = draft?.form;
+    if (!draft || !typed) return null;
+    if (user && typed.email && typed.email.trim().toLowerCase() !== user.email.toLowerCase()) return null;
+    const anything = [typed.firstName, typed.lastName, typed.dob, typed.phone, typed.street, typed.city, typed.zip]
+      .some((value) => typeof value === "string" && value.trim() !== "");
+    return anything ? draft : null;
   });
+  const [fromDraft, setFromDraft] = useState(Boolean(kept));
+  const [form, setForm] = useState(() => {
+    const blank = blankForm();
+    const typed = kept?.form;
+    if (!typed) return blank;
+    const text = (value: unknown, fallback: string) => (typeof value === "string" ? value : fallback);
+    return {
+      ...blank,
+      email: user?.email ?? text(typed.email, blank.email),
+      firstName: text(typed.firstName, blank.firstName),
+      lastName: text(typed.lastName, blank.lastName),
+      dob: text(typed.dob, ""),
+      phone: text(typed.phone, ""),
+      phoneCountry: text(typed.phoneCountry, blank.phoneCountry) as CountryCode,
+      street: text(typed.street, ""),
+      unit: text(typed.unit, ""),
+      city: text(typed.city, ""),
+      state: text(typed.state, blank.state),
+      zip: text(typed.zip, ""),
+      genderIdentity: text(typed.genderIdentity, ""),
+      pronouns: text(typed.pronouns, ""),
+    };
+  });
+  // Guests prove their email with a code before the booking is saved. A code
+  // emailed just before the page reloaded still works: reopen on its box.
+  const [verifying, setVerifying] = useState(
+    () => !user && Boolean(kept) && codeStillGood(kept) && kept?.form?.email === form.email,
+  );
+  const [notice, setNotice] = useState(() => (verifying ? tr.verifySent(form.email) : ""));
+  const [code, setCode] = useState("");
+  const [cooldown, setCooldown] = useState(0);
   // The photo ID, already shrunk for upload. Required — unless the visit
   // being moved has one, which the new booking keeps.
-  const [idPhoto, setIdPhoto] = useState<File | null>(null);
+  const [idPhoto, setIdPhoto] = useState<File | null>(() => (kept ? loadDraftPhoto() : null));
   const [idMissing, setIdMissing] = useState(false);
   const idOnFile = Boolean(reschedule?.hasIdPhoto);
   // Set when the server refuses a second upcoming appointment.
   const [already, setAlready] = useState<{ label: string; manageToken: string } | null>(null);
 
+  // Everything typed here is kept on this device until the booking goes through.
+  useEffect(() => {
+    if (!reschedule) saveDraft({ form: form satisfies DraftForm });
+  }, [form, reschedule]);
+
+  function keepPhoto(file: File | null) {
+    setIdPhoto(file);
+    if (!reschedule) void saveDraftPhoto(file);
+  }
+
+  /** "Start over": forget everything typed; only the chosen time stays. */
+  function startOver() {
+    saveDraft({ form: undefined, codeSentAt: null });
+    void saveDraftPhoto(null);
+    setReasonNote("");
+    setForm(blankForm());
+    setIdPhoto(null);
+    setVerifying(false);
+    setCode("");
+    setNotice("");
+    setError("");
+    setFromDraft(false);
+  }
+
   async function chooseIdPhoto(file: File | null) {
     setIdMissing(false);
     setError("");
     if (!file) {
-      setIdPhoto(null);
+      keepPhoto(null);
       return;
     }
     // Big phone photos are redrawn smaller; a format the office can't take
     // (GIF, AVIF…) is redrawn as JPEG when the browser can read it.
     const small = await shrinkImage(file, 1600, ID_PHOTO_TYPES.has(file.type) ? undefined : 0);
     if (!ID_PHOTO_TYPES.has(small.type)) {
-      setIdPhoto(null);
+      keepPhoto(null);
       setError(tr.idPhotoType);
       return;
     }
     if (small.size > MAX_FILE_BYTES) {
-      setIdPhoto(null);
+      keepPhoto(null);
       setError(tr.photoTooBig);
       return;
     }
-    setIdPhoto(small);
+    keepPhoto(small);
   }
 
   useEffect(() => {
@@ -876,6 +978,8 @@ function AboutYouStep({
       setVerifying(true);
       setCooldown(45);
       setNotice(data.devCode ? tr.verifyDev(data.devCode) : tr.verifySent(form.email));
+      // If the page reloads while they fetch the code, it reopens on the code box.
+      if (!reschedule) saveDraft({ codeSentAt: Date.now() });
     } catch {
       setError(tr.serverDown);
     } finally {
@@ -1001,6 +1105,18 @@ function AboutYouStep({
   return (
     <form onSubmit={submit}>
       <SummaryCard picked={picked} reason={reason} />
+
+      {fromDraft && (
+        <p
+          role="status"
+          className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-teal-soft px-3.5 py-2.5 text-[15px] text-teal"
+        >
+          <span>✓ {tr.draftKept}</span>
+          <button type="button" onClick={startOver} className="focus-ring font-medium link-underline">
+            {tr.startOver}
+          </button>
+        </p>
+      )}
 
       {!verifying ? (
         <>
@@ -1255,6 +1371,7 @@ function AboutYouStep({
                 setVerifying(false);
                 setCode("");
                 setNotice("");
+                if (!reschedule) saveDraft({ codeSentAt: null });
               }}
               className="focus-ring font-medium link-underline"
             >

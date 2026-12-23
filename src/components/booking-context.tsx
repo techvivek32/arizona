@@ -5,6 +5,7 @@ import type { InsuranceChoice } from "@/lib/practice";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { defaultVisitReason } from "@/lib/practice";
 import type { DayAvailability, DaySlot, PatientType } from "@/lib/availability";
+import { loadDraft } from "@/lib/booking-draft";
 import type { OfficeId, ProviderId } from "@/lib/scheduling";
 import InsuranceModal from "./InsuranceModal";
 import BookingFlowModal from "./BookingFlowModal";
@@ -95,6 +96,7 @@ export function BookingProvider({
   initialOfficeId = "any",
   initialProviderId = "any",
   initialReschedule = null,
+  initialReason,
   children,
 }: {
   todayIso: string;
@@ -103,9 +105,13 @@ export function BookingProvider({
   initialOfficeId?: OfficeChoice;
   initialProviderId?: ProviderChoice;
   initialReschedule?: Reschedule;
+  /** A reason to start on, e.g. "Pregnancy Test" for visitors from the pregnancy-test ad. */
+  initialReason?: string;
   children: React.ReactNode;
 }) {
-  const [reason, setReason] = useState<string>(initialReschedule?.reason ?? defaultVisitReason);
+  const [reason, setReason] = useState<string>(
+    initialReschedule?.reason ?? initialReason ?? defaultVisitReason,
+  );
   const [reasonNote, setReasonNote] = useState<string>(initialReschedule?.reasonNote ?? "");
   const [insurance, setInsuranceState] = useState<Insurance>(initialReschedule?.insurance ?? null);
   const [insuranceChosen, setInsuranceChosen] = useState(
@@ -121,7 +127,38 @@ export function BookingProvider({
   const [bookingIso, setBookingIso] = useState<string | null>(null);
   const [bookingSlot, setBookingSlot] = useState<PreselectedSlot | null>(null);
   const [bookingOpen, setBookingOpen] = useState(false);
+  /** Where a booking put back from the kept form reopens. */
+  const [bookingStep, setBookingStep] = useState<"visit" | "about" | null>(null);
   const [version, setVersion] = useState(0);
+
+  // The page reloaded mid-booking (Facebook's and Instagram's own browsers do
+  // this when the patient checks their email for the code): reopen the form
+  // where they were, with what they had typed. See src/lib/booking-draft.ts.
+  // Read after hydrating (the server can't see this browser's storage), in a
+  // callback so the page has painted before the form opens over it.
+  useEffect(() => {
+    if (initialReschedule) return;
+    const timer = window.setTimeout(() => {
+      const draft = loadDraft();
+      const picked = draft?.picked;
+      if (!draft || !picked || picked.iso < todayIso) return;
+      if (draft.reason) setReason(draft.reason);
+      if (typeof draft.reasonNote === "string") setReasonNote(draft.reasonNote);
+      if (draft.insuranceChosen) {
+        setInsuranceState(draft.insurance ?? null);
+        setInsuranceChosen(true);
+      }
+      if (draft.patientType === "new" || draft.patientType === "existing") setPatientType(draft.patientType);
+      setBookingIso(picked.iso);
+      setBookingSlot({
+        iso: picked.iso,
+        slot: { id: picked.slotId, time: picked.time, providerId: picked.providerId, officeId: picked.officeId },
+      });
+      setBookingStep(draft.step === "about" && draft.insuranceChosen ? "about" : "visit");
+      setBookingOpen(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [initialReschedule, todayIso]);
 
   // One lock so closing the stacked insurance modal doesn't unlock the page
   // while the booking modal is still open.
@@ -161,6 +198,7 @@ export function BookingProvider({
       openBooking: (iso?: string | null, slot?: PreselectedSlot | null) => {
         setBookingIso(iso ?? null);
         setBookingSlot(slot ?? null);
+        setBookingStep(null);
         setBookingOpen(true);
       },
       loadAvailability: fetchAvailability,
@@ -190,6 +228,7 @@ export function BookingProvider({
         <BookingFlowModal
           initialIso={bookingIso}
           initialSlot={bookingSlot}
+          initialStep={bookingStep}
           onClose={() => setBookingOpen(false)}
         />
       )}

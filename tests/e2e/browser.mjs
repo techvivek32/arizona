@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { addDays, arizonaToday, mondayOf, sleep } from "./lib.mjs";
 
-const CHROME_CANDIDATES = [
+export const CHROME_CANDIDATES = [
   process.env.CHROME_PATH,
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "/usr/bin/google-chrome",
