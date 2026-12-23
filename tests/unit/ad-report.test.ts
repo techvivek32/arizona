@@ -31,6 +31,20 @@ describe("Meta ads report", () => {
     assert.deepEqual(total, { spend: 20, impressions: 100, clicks: 12, visit: 10, time: 5, form: 4, code: 3, booked: 2, newPatients: 1, cancelled: 1 });
   });
 
+  it("shows one campaign's share when it is picked", () => {
+    const bookings = [booking({}), booking({ source: { channel: "meta", campaign: "Video", ad: "Clip" } }), booking({ source: { channel: "meta" } })];
+    const visits = [{ day: "2026-12-23", campaign: "Video", ad: "Clip", visit: 6, time: 2, form: 1, code: 1 }];
+    const rows = [
+      toAdDay({ date_start: "2026-12-23", campaign_name: "Dec", ad_name: "Test - EN", spend: "20" }),
+      toAdDay({ date_start: "2026-12-23", campaign_name: "Video", ad_name: "Clip", spend: "15" }),
+    ];
+    const all = adReport(bookings, visits, rows);
+    assert.deepEqual(all.campaigns.map((line) => [line.title, line.spend, line.booked]), [["Dec", 20, 1], ["Video", 15, 1], ["Campaign not recorded", 0, 1]]);
+    const video = adReport(bookings, visits, rows, "Video");
+    assert.deepEqual([video.total.spend, video.total.visit, video.total.booked, video.ads.length], [15, 6, 1, 1]);
+    assert.equal(adReport(bookings, visits, rows, "").total.booked, 1);
+  });
+
   it("counts a step once a day per browser", () => {
     const kept = new Map<string, string>();
     const store = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };

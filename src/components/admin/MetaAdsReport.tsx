@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import type { AdLine, AdTotals } from "@/lib/ad-report";
+import { useMemo, useState } from "react";
+import { adReport, bookingCampaign, type AdLine } from "@/lib/ad-report";
+import type { AdVisitRow } from "@/lib/ad-steps";
 import { formatShort } from "@/lib/availability";
+import type { MetaAdDay } from "@/lib/meta-ads";
 import { bookingPatientName, type Booking } from "@/lib/models";
 import { officeById, shortProviderName } from "@/lib/scheduling";
 import { FIELD, StatusBadge } from "./ui";
@@ -33,15 +35,22 @@ type MetaState = { state: "off" } | { state: "error"; message: string } | { stat
  * the spend can be typed in instead (never saved).
  */
 export default function MetaAdsReport({
-  bookings,
-  report,
+  bookings: allBookings,
+  visits,
+  metaRows,
   meta,
 }: {
   bookings: Booking[];
-  report: { total: AdTotals; ads: AdLine[]; days: AdLine[] };
+  visits: AdVisitRow[];
+  metaRows: MetaAdDay[];
   meta: MetaState;
 }) {
   const [typed, setTyped] = useState("");
+  /** null: all campaigns together. */
+  const [campaign, setCampaign] = useState<string | null>(null);
+  const campaigns = useMemo(() => adReport(allBookings, visits, metaRows).campaigns, [allBookings, visits, metaRows]);
+  const report = useMemo(() => adReport(allBookings, visits, metaRows, campaign), [allBookings, visits, metaRows, campaign]);
+  const bookings = campaign === null ? allBookings : allBookings.filter((booking) => bookingCampaign(booking) === campaign);
   const { total } = report;
   const connected = meta.state === "ok";
   const amount = connected ? total.spend : Number(typed.replace(/[$,\s]/g, ""));
@@ -57,6 +66,26 @@ export default function MetaAdsReport({
 
   return (
     <div className="mt-6 space-y-5">
+      <label className="block max-w-md text-[13px] font-semibold text-plum">
+        Campaign
+        <select
+          value={campaign === null ? "all" : `c:${campaign}`}
+          onChange={(event) => {
+            setCampaign(event.target.value === "all" ? null : event.target.value.slice(2));
+            // A typed amount belongs to the campaign it was typed for.
+            setTyped("");
+          }}
+          className={`${FIELD} mt-1.5 block w-full`}
+        >
+          <option value="all">All campaigns</option>
+          {campaigns.map((line) => (
+            <option key={line.key} value={`c:${line.key}`}>
+              {line.title}
+            </option>
+          ))}
+        </select>
+      </label>
+
       {meta.state === "ok" ? (
         <p className="text-[13px] text-plum-soft">Meta numbers updated {bookedAt(meta.fetchedAt)}.</p>
       ) : (
@@ -128,6 +157,9 @@ export default function MetaAdsReport({
         </section>
       </div>
 
+      {campaign === null && (
+        <Lines title="By campaign" first="Campaign" lines={campaigns} connected={connected} empty="Nothing from an ad yet." />
+      )}
       <Lines title="By ad" first="Ad" lines={report.ads} connected={connected} empty="Nothing from an ad yet." />
       <Lines
         title="By day"
@@ -211,7 +243,7 @@ export default function MetaAdsReport({
             {bookings.length === 0 && (
               <tr>
                 <td colSpan={7} className="px-4 py-10 text-center text-plum-soft">
-                  No bookings from Meta ads since Dec 21, 2026 yet. They show up here as soon as someone books after
+                  No bookings from {campaign === null ? "Meta ads" : "this campaign"} since Dec 21, 2026 yet. They show up here as soon as someone books after
                   clicking an ad.
                 </td>
               </tr>
@@ -249,6 +281,9 @@ function Lines({
     { label: "Reached form", value: (line) => line.form },
     { label: "Booked", value: (line) => line.booked },
     { label: "Cancelled", value: (line) => line.cancelled },
+    ...(connected
+      ? [{ label: "Cost per booking", value: (line: AdLine) => (line.booked && line.spend ? money(line.spend / line.booked) : "—") }]
+      : []),
   ];
   return (
     <section className="rounded-2xl border border-mist bg-white p-5">

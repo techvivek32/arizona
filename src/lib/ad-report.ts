@@ -25,24 +25,33 @@ const zero = (): AdTotals => ({
 /** The Arizona date (UTC−7 all year) of a moment. */
 export const arizonaDay = (iso: string) => new Date(Date.parse(iso) - 7 * 3_600_000).toISOString().slice(0, 10);
 
-export function adReport(bookings: Booking[], visits: AdVisitRow[], meta: MetaAdDay[]) {
+/** The campaign a booking came from, spelled the way the report groups it ("" when not recorded). */
+export const bookingCampaign = (booking: Booking) => cleanCampaign(booking.source?.campaign);
+
+/** Everything added up, or just one campaign's share when `only` is given. */
+export function adReport(bookings: Booking[], visits: AdVisitRow[], meta: MetaAdDay[], only: string | null = null) {
   const total = zero();
   const ads = new Map<string, AdLine>();
   const days = new Map<string, AdLine>();
+  const campaigns = new Map<string, AdLine>();
 
   const add = (day: string, rawCampaign: string, rawAd: string, part: Partial<AdTotals>) => {
     // Ad links carry the names through cleanCampaign, so Meta's go through it too.
     const campaign = cleanCampaign(rawCampaign);
+    if (only !== null && campaign !== only) return;
     const ad = cleanCampaign(rawAd);
     const adKey = `${campaign}|${ad}`;
     const adLine = ads.get(adKey) ?? { key: adKey, title: ad || "Ad not recorded", note: campaign || undefined, ...zero() };
     const dayLine = days.get(day) ?? { key: day, title: day, ...zero() };
+    const campaignLine = campaigns.get(campaign) ?? { key: campaign, title: campaign || "Campaign not recorded", ...zero() };
+    campaigns.set(campaign, campaignLine);
     ads.set(adKey, adLine);
     days.set(day, dayLine);
     for (const [name, value] of Object.entries(part) as [keyof AdTotals, number][]) {
       total[name] += value;
       adLine[name] += value;
       dayLine[name] += value;
+      campaignLine[name] += value;
     }
   };
 
@@ -65,6 +74,7 @@ export function adReport(bookings: Booking[], visits: AdVisitRow[], meta: MetaAd
   return {
     total,
     ads: [...ads.values()].sort((a, b) => b.booked - a.booked || b.visit - a.visit || b.spend - a.spend || a.title.localeCompare(b.title)),
+    campaigns: [...campaigns.values()].sort((a, b) => b.booked - a.booked || b.spend - a.spend || b.visit - a.visit || a.title.localeCompare(b.title)),
     days: [...days.values()].sort((a, b) => b.key.localeCompare(a.key)),
   };
 }

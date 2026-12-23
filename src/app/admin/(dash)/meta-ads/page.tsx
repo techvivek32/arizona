@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import MetaAdsReport from "@/components/admin/MetaAdsReport";
 import { audit } from "@/lib/audit";
 import { requireAdminPage } from "@/lib/auth";
-import { adReport } from "@/lib/ad-report";
 import { listAdVisits } from "@/lib/ad-visits-repo";
 import { metaAdNumbers } from "@/lib/meta-ads";
 import { listMetaAdBookings } from "@/lib/repo";
@@ -23,7 +22,6 @@ export default async function MetaAdsPage() {
     listAdVisits(SINCE_DAY),
     metaAdNumbers(SINCE_DAY, arizonaTodayIso()),
   ]);
-  const report = adReport(bookings, visits, meta.state === "ok" ? meta.rows : []);
   await audit(admin, "metaads.list");
 
   return (
@@ -35,7 +33,8 @@ export default async function MetaAdsPage() {
       </p>
       <MetaAdsReport
         bookings={bookings}
-        report={report}
+        visits={visits}
+        metaRows={meta.state === "ok" ? meta.rows : []}
         meta={meta.state === "ok" ? { state: "ok", fetchedAt: meta.fetchedAt } : meta}
       />
     </div>
