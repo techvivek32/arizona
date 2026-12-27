@@ -7,11 +7,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CHROME_CANDIDATES } from "./browser.mjs";
-import { codeFor, sleep, TINY_PNG } from "./lib.mjs";
+import { codeFor, jar, sleep, TINY_PNG } from "./lib.mjs";
 
 const EMAIL = "kept.form@e2e.test";
 
-export async function run({ check, base, db, mailDir }) {
+export async function run({ call, check, base, db, mailDir, admin }) {
   console.log("\n# Booking form kept on the device");
   const chromePath = CHROME_CANDIDATES.find((candidate) => fs.existsSync(candidate));
   if (!chromePath) {
@@ -109,6 +109,25 @@ export async function run({ check, base, db, mailDir }) {
     const fits = await js(`(() => { const r = ${quick}[0].getBoundingClientRect(); return r.height > 0 && r.bottom < innerHeight - 150 ? "" : JSON.stringify(r); })()`);
     check("…on the first screen, clear of the cookie notice", fits === "", fits);
     check("…each on its own day, soonest first", await js(`(() => { const d = ${quick}.map((b) => b.getAttribute("aria-label").split(",").slice(0, 2).join()); return new Set(d).size === d.length && d.length <= 3; })()`));
+
+    // The office's own reason list, without "Pregnancy Test" on it (as live).
+    const A = jar();
+    await call(A, "POST", "/api/admin/session", admin);
+    const OWN = "Pregnancy, Missed Period or Possible Pregnancy";
+    const was = (await call(A, "GET", "/api/admin/provider-reasons")).data.reasons;
+    const added = await call(A, "POST", "/api/admin/visit-reasons", { reason: OWN });
+    const put = await call(A, "PUT", "/api/admin/provider-reasons", { reasons: Object.fromEntries(Object.keys(was).map((key) => [key, ["Gynecology Consultation", OWN]])) });
+    await open("/book?utm_source=meta");
+    check("the open times still show when the office renames its reasons", await until(`${quick}.length > 0`), `${added.status} ${put.status} ${put.text.slice(0, 120)}`);
+    await js(`${quick}[0].click()`);
+    await until(`!!document.querySelector('#visit-reason-note')`);
+    const reason = await js(`(() => { const e = document.querySelector("#visit-reason"); return e?.value || e?.innerText || ""; })()`);
+    check("…and the form starts on the office's own pregnancy reason", reason.includes(OWN), reason);
+    await call(A, "PUT", "/api/admin/provider-reasons", { reasons: was });
+    if (!Object.values(was).flat().includes(OWN)) await call(A, "DELETE", "/api/admin/visit-reasons", { reason: OWN });
+    await js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await js(`Object.keys(localStorage).filter((k) => k.startsWith("awsp_booking_draft")).forEach((k) => localStorage.removeItem(k))`);
+    await open("/book?utm_source=meta");
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
 
     // Pick a time and fill in the visit details (the first button is a quick time).

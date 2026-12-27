@@ -149,6 +149,20 @@ export function reasonFor(options: readonly string[], current: string): string {
   return options.includes(defaultVisitReason) ? defaultVisitReason : (options[0] ?? current);
 }
 
+/**
+ * The reason to start on for visitors from the free-pregnancy-test ad. The
+ * office renames reasons in Admin → Doctors, so it is looked up in the lists
+ * of the providers who can be booked instead of relying on one fixed name.
+ */
+export function pregnancyReason(lists: readonly (readonly string[])[]): string {
+  const all = lists.flat();
+  return (
+    all.find((reason) => reason === "Pregnancy Test") ??
+    all.find((reason) => /pregnancy test|possible pregnancy|confirmation of pregnancy/i.test(reason)) ??
+    "Pregnancy Test"
+  );
+}
+
 export const highlights = [
   {
     icon: "calendar" as const,

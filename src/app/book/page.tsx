@@ -11,7 +11,8 @@ import { BookingProvider, type Reschedule } from "@/components/booking-context";
 import { LangProvider, LanguageToggle } from "@/components/lang-context";
 import { t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang-server";
-import { practice } from "@/lib/practice";
+import { practice, pregnancyReason } from "@/lib/practice";
+import { getBookableProviders } from "@/lib/providers";
 import AlreadyBookedNotice from "@/components/AlreadyBookedNotice";
 import { appointmentLabel } from "@/lib/appointment-label";
 import { getUserSession } from "@/lib/auth";
@@ -100,6 +101,9 @@ export default async function BookPage({
       Boolean(first("fbclid")) ||
       adSourceFromCookies(adCookies)?.channel === "meta");
 
+  const lists: Record<string, readonly string[]> = providerReasons;
+  const adReason = pregnancyReason(getBookableProviders().map((item) => lists[item.id] ?? []));
+
   return (
     <LangProvider initial={lang}>
       <BookingProvider
@@ -110,7 +114,7 @@ export default async function BookPage({
         initialProviderId={isProviderId(provider) ? provider : "any"}
         initialReschedule={reschedule}
         // The ad offers a free pregnancy test: start on that reason (still changeable).
-        initialReason={fromMeta ? "Pregnancy Test" : undefined}
+        initialReason={fromMeta ? adReason : undefined}
       >
         <div lang={lang} className="min-h-screen bg-cream text-ink">
           {/* Phones (max-sm) get a tighter header so the first open times show

@@ -147,14 +147,17 @@ function QuickTimes({ days }: { days: DayAvailability[] | null }) {
     const reasons = slot.providerId ? providerReasons[slot.providerId] : undefined;
     return !reasons || reasons.includes(reason);
   };
-  const next = (days ?? [])
-    .flatMap((day) => {
-      const slots = day.slots
-        .filter((slot) => slot.providerId && bookable.has(slot.providerId) && takes(slot))
-        .sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
-      return slots[0] ? [{ iso: day.iso, slot: slots[0] }] : [];
-    })
-    .slice(0, 3);
+  const firstTimes = (fits: (slot: DaySlot) => boolean) =>
+    (days ?? [])
+      .flatMap((day) => {
+        const slots = day.slots
+          .filter((slot) => slot.providerId && bookable.has(slot.providerId) && fits(slot))
+          .sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
+        return slots[0] ? [{ iso: day.iso, slot: slots[0] }] : [];
+      })
+      .slice(0, 3);
+  const suited = firstTimes(takes);
+  const next = suited.length > 0 ? suited : firstTimes(() => true);
   if (days !== null && next.length === 0) return null;
 
   return (
