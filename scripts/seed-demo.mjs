@@ -208,7 +208,11 @@ await db.collection("week_schedules").updateOne(
 // Slots: 8 weeks back to the end of this week. Later weeks are left for the
 // office to set in Admin → Weekly schedule.
 const from = addDays(thisMonday, -56);
-const to = addDays(thisMonday, 6);
+// The end-to-end tests need upcoming visits, which this week no longer has from
+// Friday on: they ask for next week too, up to Thursday, with nothing
+// booked on Tuesday (they check next Friday and book next Tuesday themselves).
+const weekOver = [5, 6, 0].includes(weekday(today));
+const to = addDays(thisMonday, process.env.SEED_NEXT_WEEK === "1" && weekOver ? 10 : 6);
 const taken = new Set((await slots.find({}, { projection: { date: 1, time: 1, providerId: 1 } }).toArray()).map((s) => `${s.date}|${s.time}|${s.providerId}`));
 const slotDocs = [];
 for (let date = from; date <= to; date = addDays(date, 1)) {
@@ -299,6 +303,7 @@ const needsPast = shuffle(people);
 const needsUpcoming = shuffle(people.filter((person) => person.account));
 
 for (const slot of allSlots) {
+  if (slot.date === addDays(thisMonday, 8)) continue;
   const start = startsAt(slot.date, slot.time).getTime();
   const daysAhead = (start - nowMs) / DAY;
   const fill = daysAhead < 0 ? 0.96 : 0.75;

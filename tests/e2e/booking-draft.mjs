@@ -93,7 +93,7 @@ export async function run({ check, base, db, mailDir }) {
 
     // The offer box.
     await open("/book");
-    check("a plain visitor sees no ad offer", !(await js(`document.body.innerText.includes("Free pregnancy test")`)));
+    check("a plain visitor sees no ad offer", !(await js(`document.body.innerText.includes("Free pregnancy test") || !!document.querySelector("[data-quick-times]")`)));
     await send("Network.setCookie", { name: "awsp_lang", value: "es", url: base });
     await open("/book?utm_source=meta");
     const spanish = await js(`document.querySelector('a[href^="tel:"]')?.closest('section,aside,div')?.innerText ?? ""`);
@@ -102,7 +102,16 @@ export async function run({ check, base, db, mailDir }) {
     await open("/book?utm_source=meta");
     check("a visitor from the Meta ad sees the free pregnancy test offer", await js(`document.body.innerText.includes("Free pregnancy test")`));
 
-    // Pick a time and fill in the visit details.
+    // Phones from the ad: open times on the first screen, one tap from the form.
+    await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 640, deviceScaleFactor: 1, mobile: true });
+    const quick = `[...document.querySelectorAll('[data-quick-times] button')]`;
+    check("ad visitors on a phone get the next open times first", await until(`${quick}.length > 0`));
+    const fits = await js(`(() => { const r = ${quick}[0].getBoundingClientRect(); return r.height > 0 && r.bottom < innerHeight - 150 ? "" : JSON.stringify(r); })()`);
+    check("…on the first screen, clear of the cookie notice", fits === "", fits);
+    check("…each on its own day, soonest first", await js(`(() => { const d = ${quick}.map((b) => b.getAttribute("aria-label").split(",").slice(0, 2).join()); return new Set(d).size === d.length && d.length <= 3; })()`));
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+
+    // Pick a time and fill in the visit details (the first button is a quick time).
     const slot = `[...document.querySelectorAll('[role="group"] button')].find((b) => /\\d:\\d\\d/.test(b.textContent) && !b.disabled)`;
     await until(`!!${slot}`);
     await js(`${slot}.click()`);

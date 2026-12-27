@@ -29,6 +29,7 @@ import {
   type User,
   type UserDoc,
 } from "./models";
+import { buildPatientRows, type PatientRow } from "./patient-rows";
 import {
   addDays,
   formatShort,
@@ -663,67 +664,72 @@ export type UserRow = User & {
   lastBookingDate: string | null;
 };
 
-export async function listUserRows(): Promise<UserRow[]> {
+/**
+ * Everyone for Admin → Patients: accounts and guests, with all their bookings
+ * (the archived ones too). Patients in the Archive stay there. See patient-rows.ts.
+ */
+export async function listUserRows(): Promise<PatientRow[]> {
   const { users, bookings } = await collections();
-  const todayIso = arizonaTodayIso();
-
-  // Two indexed queries instead of a per-patient lookup over every booking:
-  // the newest 500 patients (archived ones are in Admin → Archive), then their
-  // bookings by account or by email (guest bookings share only the email).
-  const docs = await users
-    .find({ archivedAt: null }, { projection: { passwordHash: 0 } })
-    .sort({ createdAt: -1 })
-    .limit(500)
-    .toArray();
-  const theirs = docs.length
-    ? await bookings
-        .find(
-          { ...LIVE_BOOKING, $or: [{ userId: { $in: docs.map((doc) => doc._id) } }, { "patient.email": { $in: docs.map((doc) => doc.email) } }] },
-          { projection: { userId: 1, "patient.email": 1, status: 1, date: 1 } },
-        )
-        .toArray()
-    : [];
-  const byUser = new Map<string, Map<string, { status: BookingStatus; date: string }>>();
-  const add = (key: string, booking: (typeof theirs)[number]) => {
-    const list = byUser.get(key) ?? new Map();
-    list.set(booking._id.toString(), { status: booking.status, date: booking.date });
-    byUser.set(key, list);
-  };
-  const idByEmail = new Map(docs.map((doc) => [doc.email, doc._id.toString()]));
-  for (const booking of theirs) {
-    if (booking.userId) add(booking.userId.toString(), booking);
-    const owner = idByEmail.get(booking.patient?.email ?? "");
-    if (owner) add(owner, booking);
-  }
-
-  return docs.map((doc) => {
-    const own = [...(byUser.get(doc._id.toString())?.values() ?? [])];
-    const dates = own.map((booking) => booking.date).sort();
-    return {
+  const [docs, archived, all] = await Promise.all([
+    users.find({ archivedAt: null }, { projection: { name: 1, email: 1, createdAt: 1, lastLoginAt: 1 } }).sort({ createdAt: -1 }).limit(5000).toArray(),
+    users.find({ archivedAt: { $ne: null } }, { projection: { email: 1 } }).toArray(),
+    bookings
+      .find(
+        { purgedAt: null },
+        {
+          projection: {
+            userId: 1, date: 1, status: 1, officeId: 1, providerId: 1, archivedAt: 1, createdAt: 1,
+            "patient.email": 1, "patient.firstName": 1, "patient.lastName": 1, "patient.phone": 1,
+          },
+        },
+      )
+      .sort({ date: -1 })
+      .limit(20_000)
+      .toArray(),
+  ]);
+  const iso = (value: Date | null | undefined) => (value ? new Date(value).toISOString() : "");
+  return buildPatientRows(
+    docs.map((doc) => ({
       id: doc._id.toString(),
       name: doc.name,
       email: doc.email,
-      createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : "",
-      lastLoginAt: doc.lastLoginAt ? new Date(doc.lastLoginAt).toISOString() : null,
-      bookingsTotal: own.length,
-      bookingsUpcoming: own.filter((booking) => booking.status === "confirmed" && booking.date >= todayIso).length,
-      bookingsCancelled: own.filter((booking) => booking.status === "cancelled").length,
-      lastBookingDate: dates[dates.length - 1] ?? null,
-    };
-  });
+      createdAt: iso(doc.createdAt),
+      lastLoginAt: iso(doc.lastLoginAt) || null,
+    })),
+    all.map((doc) => ({
+      bookingId: doc._id.toString(),
+      userId: doc.userId?.toString() ?? null,
+      email: doc.patient?.email ?? "",
+      name: `${doc.patient?.firstName ?? ""} ${doc.patient?.lastName ?? ""}`.trim(),
+      phone: doc.patient?.phone ?? "",
+      createdAt: iso(doc.createdAt),
+      date: doc.date,
+      status: doc.status,
+      officeId: doc.officeId ?? null,
+      providerId: doc.providerId ?? null,
+      archived: Boolean(doc.archivedAt),
+    })),
+    archived.map((doc) => ({ id: doc._id.toString(), email: doc.email })),
+    arizonaTodayIso(),
+  );
 }
 
 export async function getUserDetail(
   id: string,
-): Promise<{ user: UserRow; bookings: Booking[] } | null> {
+): Promise<{ user: UserRow; bookings: Booking[]; archivedBookings: Booking[] } | null> {
   const { users } = await collections();
   if (!ObjectId.isValid(id)) return null;
 
   const doc = await users.findOne({ _id: new ObjectId(id) });
   if (!doc) return null;
 
-  // An archived patient's page shows the bookings archived with them.
-  const bookings = await listUserBookings(id, doc.email, Boolean(doc.archivedAt));
+  // An archived patient's page shows the bookings archived with them. For
+  // anyone else, visits the office has archived are listed (and counted) too.
+  const [bookings, archivedBookings] = await Promise.all([
+    listUserBookings(id, doc.email, Boolean(doc.archivedAt)),
+    doc.archivedAt ? [] : listUserBookings(id, doc.email, true),
+  ]);
+  const every = [...bookings, ...archivedBookings];
   const todayIso = arizonaTodayIso();
 
   return {
@@ -731,14 +737,15 @@ export async function getUserDetail(
       ...serializeUser(doc),
       lastLoginAt: doc.lastLoginAt?.toISOString() ?? null,
       archivedAt: doc.archivedAt?.toISOString() ?? null,
-      bookingsTotal: bookings.length,
+      bookingsTotal: every.length,
       bookingsUpcoming: bookings.filter(
         (booking) => booking.status === "confirmed" && booking.date >= todayIso,
       ).length,
-      bookingsCancelled: bookings.filter((booking) => booking.status === "cancelled").length,
-      lastBookingDate: bookings[0]?.date ?? null,
+      bookingsCancelled: every.filter((booking) => booking.status === "cancelled").length,
+      lastBookingDate: every.map((booking) => booking.date).sort().at(-1) ?? null,
     },
     bookings,
+    archivedBookings,
   };
 }
 

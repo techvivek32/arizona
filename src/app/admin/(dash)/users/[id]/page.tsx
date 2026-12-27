@@ -24,7 +24,7 @@ export default async function UserDetailPage({
   if (!detail) notFound();
   await audit(admin, "patient.view", { type: "patient", id });
 
-  const { user, bookings } = detail;
+  const { user, bookings, archivedBookings } = detail;
   const next = bookings.find(
     (booking) => booking.status === "confirmed" && booking.date >= arizonaTodayIso(),
   );
@@ -75,7 +75,7 @@ export default async function UserDetailPage({
 
         {!user.archivedAt && (
           <div className="w-full sm:w-auto">
-            <DeleteUserButton id={user.id} name={user.name} bookings={user.bookingsTotal} />
+            <DeleteUserButton id={user.id} name={user.name} bookings={bookings.length} />
           </div>
         )}
       </div>
@@ -98,7 +98,9 @@ export default async function UserDetailPage({
 
       {bookings.length === 0 ? (
         <p className="mt-4 rounded-2xl border border-mist bg-white p-6 text-plum-soft">
-          This patient hasn&apos;t booked an appointment yet.
+          {archivedBookings.length > 0
+            ? "No current bookings. Earlier ones are below."
+            : "This patient hasn\u2019t booked an appointment yet."}
         </p>
       ) : user.archivedAt ? (
         <ul className="mt-4 divide-y divide-mist rounded-2xl border border-mist bg-white">
@@ -115,6 +117,24 @@ export default async function UserDetailPage({
         </ul>
       ) : (
         <BookingsTable initial={bookings} />
+      )}
+
+      {archivedBookings.length > 0 && (
+        <>
+          <h2 className="mt-8 font-display text-[1.3rem] font-semibold">In the Archive</h2>
+          <ul className="mt-3 divide-y divide-mist rounded-2xl border border-mist bg-white">
+            {archivedBookings.map((booking) => (
+              <li key={booking.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-[15px]">
+                <Link href={`/admin/bookings/${booking.id}`} className="font-semibold text-plum link-underline">
+                  {formatShort(booking.date)} · {booking.time}
+                </Link>
+                <span className="text-[13px] text-plum-soft">
+                  {booking.status === "confirmed" ? "Confirmed" : "Cancelled"} · archived
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );

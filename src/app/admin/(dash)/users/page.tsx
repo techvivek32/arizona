@@ -16,7 +16,8 @@ export default async function UsersPage() {
     <div>
       <h1 className="font-display text-[1.9rem] font-semibold">Patients</h1>
       <p className="mt-1 text-plum-soft">
-        Everyone who registered an account on the site. Open a patient to see their appointments.
+        Everyone who booked or registered on the site, with or without an account. Visits already moved
+        to the Archive are counted too.
       </p>
       <UsersTable initial={users} />
     </div>

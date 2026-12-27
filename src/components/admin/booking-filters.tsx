@@ -125,17 +125,21 @@ export function StatusPills({
 export function SearchAndSelects({
   filters,
   update,
+  placeholder = "Search name, email, DOB, reason or date",
+  label = "Search bookings",
 }: {
   filters: BookingFilters;
   update: (patch: Partial<BookingFilters>) => void;
+  placeholder?: string;
+  label?: string;
 }) {
   return (
     <>
       <input
         value={filters.query}
         onChange={(event) => update({ query: event.target.value })}
-        placeholder="Search name, email, DOB, reason or date"
-        aria-label="Search bookings"
+        placeholder={placeholder}
+        aria-label={label}
         className={`${FIELD} sm:max-w-xs`}
       />
       <select

@@ -108,7 +108,7 @@ try {
   await dropDb();
   const seedEnv = { MONGODB_DB: DB };
   run(["scripts/seed.mjs", "--email", ADMIN.email, "--password", ADMIN.password, "--name", "E2E Admin", "--doctors", "--doctor-password", DOCTOR.password], seedEnv);
-  run(["scripts/seed-demo.mjs"], seedEnv);
+  run(["scripts/seed-demo.mjs"], { ...seedEnv, SEED_NEXT_WEEK: "1" });
 
   // The AI writer talks to a local stand-in, never the real Claude API.
   fakeAi = startFakeAnthropic(AI_PORT);

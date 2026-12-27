@@ -205,16 +205,24 @@ function TrackingNotice({ onChoose }: { onChoose: (value: Consent) => void }) {
     >
       {/* Phones (max-sm): smaller text and the two buttons side by side, so
           the notice covers less of the first screen. Same question, same choices. */}
-      <div className="mx-auto flex max-w-[1120px] flex-col gap-4 px-[clamp(15px,4vw,40px)] py-4 max-sm:gap-2.5 max-sm:py-3 min-[860px]:flex-row min-[860px]:items-center min-[860px]:justify-between">
+      <div className="mx-auto flex max-w-[1120px] flex-col gap-4 px-[clamp(15px,4vw,40px)] py-4 max-sm:gap-2 max-sm:py-2.5 min-[860px]:flex-row min-[860px]:items-center min-[860px]:justify-between">
         <p className="max-w-[70ch] text-[0.95rem] text-plum-soft max-sm:text-[13px] max-sm:leading-snug">
-          May we use cookies from Facebook and Google to see whether our ads help people find care?
-          Nothing is loaded unless you allow it.{" "}
-          <strong className="text-plum">
-            We never share your health information, your reason for visit, or your details.
-          </strong>{" "}
-          <span className="max-sm:hidden">Saying no changes nothing on the site. </span>
+          {/* Phones: the same question in fewer words; the rest is in the policy. */}
+          <span className="sm:hidden">
+            May we use Facebook and Google cookies to see if our ads help? Nothing loads unless you
+            allow it.{" "}
+          </span>
+          <span className="max-sm:hidden">
+            May we use cookies from Facebook and Google to see whether our ads help people find care?
+            Nothing is loaded unless you allow it.{" "}
+            <strong className="text-plum">
+              We never share your health information, your reason for visit, or your details.
+            </strong>{" "}
+            Saying no changes nothing on the site.{" "}
+          </span>
           <Link href="/privacy" className="font-semibold text-wine link-underline">
-            Read our privacy policy
+            <span className="max-sm:hidden">Read our privacy policy</span>
+            <span className="sm:hidden">Privacy policy</span>
           </Link>
         </p>
         <div className="flex shrink-0 gap-2.5">

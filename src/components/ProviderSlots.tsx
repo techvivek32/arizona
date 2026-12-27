@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { addDays, type DayAvailability, type DaySlot } from "@/lib/availability";
 import { monthDay, shortDate, weekdayShort, type Lang } from "@/lib/i18n";
+import { timeToMinutes } from "@/lib/models";
 import {
   hoursEmpty,
   officeById,
+  shortProviderName,
   type OfficeHours,
   type OfficeId,
   type ProviderId,
@@ -38,7 +40,14 @@ const LANGUAGE_ES: Record<string, string> = {
  * the providers (and times) at that office. The visit reason is chosen after
  * a time, from that provider's own list (see BookingFlowModal).
  */
-export default function ProviderSlots({ hours }: { hours: OfficeHours | null }) {
+export default function ProviderSlots({
+  hours,
+  quickTimes = false,
+}: {
+  hours: OfficeHours | null;
+  /** Visitors from our Meta ads, on phones: the next open times come first. */
+  quickTimes?: boolean;
+}) {
   const { todayIso, officeId, setOfficeId, providerId, version } = useBooking();
   // A "Book again with …" link puts that provider first; later clicks don't reorder.
   const [order] = useState(() =>
@@ -82,7 +91,8 @@ export default function ProviderSlots({ hours }: { hours: OfficeHours | null }) 
   return (
     // max-sm: phones get tighter spacing so the first open times fit on the
     // first screen, above the cookie notice.
-    <section aria-labelledby="providers-title" className="mt-12 max-sm:mt-6">
+    <section aria-labelledby="providers-title" className={`mt-12 ${quickTimes ? "max-sm:mt-3" : "max-sm:mt-6"}`}>
+      {quickTimes && <QuickTimes days={days} />}
       <h2
         id="providers-title"
         className="text-[26px] font-bold leading-tight tracking-tight max-sm:text-[22px]"
@@ -121,6 +131,60 @@ export default function ProviderSlots({ hours }: { hours: OfficeHours | null }) 
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * Phones only: the first open time on each of the next three open days, one
+ * tap from the form. Only providers who take the reason the visitor came for
+ * (the ad's "Pregnancy Test"), when any do. The full lists follow below.
+ */
+function QuickTimes({ days }: { days: DayAvailability[] | null }) {
+  const { openBooking, setProviderId, providerReasons, reason } = useBooking();
+  const { lang, tr } = useLang();
+  const bookable = new Set<string>(getBookableProviders().map((provider) => provider.id));
+  const takes = (slot: DaySlot) => {
+    const reasons = slot.providerId ? providerReasons[slot.providerId] : undefined;
+    return !reasons || reasons.includes(reason);
+  };
+  const next = (days ?? [])
+    .flatMap((day) => {
+      const slots = day.slots
+        .filter((slot) => slot.providerId && bookable.has(slot.providerId) && takes(slot))
+        .sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
+      return slots[0] ? [{ iso: day.iso, slot: slots[0] }] : [];
+    })
+    .slice(0, 3);
+  if (days !== null && next.length === 0) return null;
+
+  return (
+    <div role="group" aria-label={tr.quickTimesTitle} data-quick-times className="mb-6 sm:hidden">
+      <p className="text-[16px] font-bold leading-tight">{tr.quickTimesTitle}</p>
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {days === null
+          ? [0, 1, 2].map((n) => <span key={n} className="block h-[78px] animate-pulse rounded-lg bg-cream-deep" />)
+          : next.map(({ iso, slot }) => {
+              const who = slot.providerId ? shortProviderName(slot.providerId) : "";
+              const area = officeById(slot.officeId)?.area ?? "";
+              return (
+                <button
+                  key={slot.id}
+                  type="button"
+                  onClick={() => {
+                    setProviderId(slot.providerId as ProviderId);
+                    openBooking(iso, { iso, slot });
+                  }}
+                  aria-label={[shortDate(iso, lang), slot.time, who, area].filter(Boolean).join(", ")}
+                  className="focus-ring min-h-[78px] rounded-lg bg-teal px-1.5 py-2 text-center text-white transition active:opacity-80"
+                >
+                  <span className="block text-[13px] leading-tight">{shortDate(iso, lang)}</span>
+                  <span className="mt-0.5 block text-[16px] font-bold leading-tight">{slot.time.toUpperCase()}</span>
+                  <span className="mt-0.5 block truncate text-[12px] leading-tight">{area}</span>
+                </button>
+              );
+            })}
+      </div>
+    </div>
   );
 }
 

@@ -145,7 +145,9 @@ export default async function BookPage({
             {fromMeta && <AdVisit />}
             {fromMeta && !upcoming && <MetaOfferBanner lang={lang} className="mt-5 max-sm:mt-4" />}
 
-            <div className="mt-6 max-sm:mt-4">
+            {/* Ad visitors on phones: just the name on one line, so the next open
+                times (ProviderSlots) come right under the offer. */}
+            <div className={`mt-6 ${fromMeta ? "max-sm:mt-3" : "max-sm:mt-4"}`}>
               <div className="flex gap-5 max-sm:gap-4">
                   <Image
                     src="/logo.png"
@@ -153,13 +155,23 @@ export default async function BookPage({
                     width={120}
                     height={120}
                     preload
-                    className="h-24 w-24 shrink-0 rounded-xl border border-line bg-white object-contain p-1.5 max-sm:h-16 max-sm:w-16 max-sm:p-1"
+                    className={`h-24 w-24 shrink-0 rounded-xl border border-line bg-white object-contain p-1.5 max-sm:h-16 max-sm:w-16 max-sm:p-1 ${
+                      fromMeta ? "max-sm:hidden" : ""
+                    }`}
                   />
                   <div className="pt-1 max-sm:pt-0">
-                    <h1 className="text-[30px] font-bold leading-tight tracking-tight max-sm:text-[22px]">
+                    <h1
+                      className={`text-[30px] font-bold leading-tight tracking-tight ${
+                        fromMeta ? "max-sm:text-[17px]" : "max-sm:text-[22px]"
+                      }`}
+                    >
                       {practice.name}
                     </h1>
-                    <p className="mt-1 text-[16px] font-medium text-ink-soft max-sm:mt-0.5 max-sm:text-[15px]">
+                    <p
+                      className={`mt-1 text-[16px] font-medium text-ink-soft max-sm:mt-0.5 max-sm:text-[15px] ${
+                        fromMeta ? "max-sm:hidden" : ""
+                      }`}
+                    >
                       {practice.specialty}
                     </p>
                     {/* Phones: each office's address is one tap away in the tabs below. */}
@@ -177,7 +189,7 @@ export default async function BookPage({
                 </div>
             </div>
 
-            <ProviderSlots hours={hours} />
+            <ProviderSlots hours={hours} quickTimes={fromMeta && !upcoming} />
 
             <div className="mt-12 max-w-3xl">
               <ProfilePanel hours={hours} />

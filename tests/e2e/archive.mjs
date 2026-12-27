@@ -101,6 +101,12 @@ export async function run({ call, check, db, admin, doctor }) {
   );
   check("…their session ends at once", (await call(P, "GET", "/api/my/bookings")).status === 401);
   check("…they can't sign in", (await signIn(jar())).status === 401);
+  const people = (await call(A, "GET", "/api/admin/users")).data.users;
+  const guestEmails = (await db.collection("bookings").distinct("patient.email", { userId: null, purgedAt: null })).filter(Boolean);
+  const listed = new Set(people.map((u) => u.email.toLowerCase()));
+  const hidden = new Set((await db.collection("users").distinct("email", { archivedAt: { $ne: null } })).map((e) => e.toLowerCase()));
+  const missing = guestEmails.filter((e) => !listed.has(e.toLowerCase()) && !hidden.has(e.toLowerCase()));
+  check("the patient list has everyone who booked, guests and archived visits too", guestEmails.length > 0 && missing.length === 0, `${missing.length} of ${guestEmails.length} missing`);
   check("…they leave the patient list", !(await call(A, "GET", "/api/admin/users")).data.users.some((u) => u.id === userId));
   const inArchive = (await call(A, "GET", "/api/admin/archive")).data.patients.find((p) => p.id === userId);
   check("…and are in the Archive", Boolean(inArchive) && inArchive.bookings === theirs);
