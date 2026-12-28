@@ -22,6 +22,8 @@ type Draft = {
   active: boolean;
   bookable: boolean;
   chatEnabled: boolean;
+  featured: boolean;
+  startsOn: string;
   badge: string;
   newPatientNote: string;
   about: string;
@@ -46,6 +48,8 @@ function toDraft(provider: Provider | null): Draft {
     active: provider?.active ?? true,
     bookable: provider?.bookable ?? true,
     chatEnabled: provider?.chatEnabled ?? true,
+    featured: provider?.featured ?? false,
+    startsOn: provider?.startsOn ?? "",
     badge: provider?.badge ?? "",
     newPatientNote: provider?.newPatientNote ?? "",
     // Paragraphs are separated by a blank line.
@@ -135,6 +139,8 @@ export default function DoctorEditor({
       newPatientNote: null,
       chatEnabled: true,
       hasLogin: false,
+      featured: false,
+      startsOn: null,
     }),
     name: draft.name,
     cred: draft.cred,
@@ -301,6 +307,22 @@ export default function DoctorEditor({
                 <span className="block text-[13px] text-plum-soft">Off hides the profile and booking; past bookings stay.</span>
               </span>
             </label>
+            <label className="flex items-center gap-3 rounded-lg border border-line-strong px-3 py-2.5">
+              <input
+                type="checkbox"
+                checked={draft.featured}
+                onChange={(event) => {
+                  setDraft({ ...draft, featured: event.target.checked });
+                  setDirty(true);
+                  setOk("");
+                }}
+                className="h-4 w-4 accent-wine"
+              />
+              <span className="text-[15px]">
+                <span className="font-semibold">Show larger than the others</span>
+                <span className="block text-[13px] text-plum-soft">A bigger photo and card on the Providers page and home page.</span>
+              </span>
+            </label>
           </div>
         </section>
 
@@ -356,6 +378,10 @@ export default function DoctorEditor({
                 placeholder="Accepting new patients"
                 className={FIELD}
               />
+            </label>
+            <label className="block">
+              <span className={LABEL}>First day here (the badge says &quot;Starts …&quot; until then; empty = already here)</span>
+              <input type="date" value={draft.startsOn} onChange={set("startsOn")} className={FIELD} />
             </label>
             <label className="block md:col-span-2">
               <span className={LABEL}>Note for new patients (under the description on the card and profile; empty = none)</span>

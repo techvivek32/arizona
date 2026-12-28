@@ -51,7 +51,12 @@ export default function ProviderSlots({
   const { todayIso, officeId, setOfficeId, providerId, version } = useBooking();
   // A "Book again with …" link puts that provider first; later clicks don't reorder.
   const [order] = useState(() =>
-    [...getBookableProviders()].sort((a, b) => Number(b.id === providerId) - Number(a.id === providerId)),
+    [...getBookableProviders()].sort(
+      (a, b) =>
+        Number(b.id === providerId) - Number(a.id === providerId) ||
+        // Someone who hasn't started yet has no times: after those who do.
+        Number((a.startsOn ?? "") > todayIso) - Number((b.startsOn ?? "") > todayIso),
+    ),
   );
   const { tr } = useLang();
   const [days, setDays] = useState<DayAvailability[] | null>(null);

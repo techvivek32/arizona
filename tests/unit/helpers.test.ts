@@ -18,7 +18,7 @@ import { crossSiteBlocked } from "@/lib/csrf";
 import { cleanSourceUrl } from "@/lib/meta";
 import { insurancePayers } from "@/lib/insurance";
 import { ALL_VISIT_REASONS, carriers, cleanInsurance, insuranceLabel, plansFor, reasonFor, zocdocReasons } from "@/lib/practice";
-import { ctaFor, DEFAULT_PROVIDERS, initialsOf, zocdocAgeDays } from "@/lib/providers";
+import { ctaFor, DEFAULT_PROVIDERS, initialsOf, startLabel, zocdocAgeDays } from "@/lib/providers";
 import {
   cleanSchedule,
   DEFAULT_WEEKLY_SCHEDULE,
@@ -126,11 +126,18 @@ describe("visit reasons", () => {
 });
 
 describe("providers", () => {
-  it("seed list has the three providers", () => {
-    assert.deepEqual(DEFAULT_PROVIDERS.map((provider) => provider.id), ["shah", "denton", "tate", "erickson", "cook"]);
+  it("lists Nikki first and Kylee last, with Nikki and Julie shown larger", () => {
+    assert.deepEqual(DEFAULT_PROVIDERS.map((provider) => provider.id), ["torres", "denton", "shah", "erickson", "cook", "tate"]);
+    assert.deepEqual(DEFAULT_PROVIDERS.filter((provider) => provider.featured).map((provider) => provider.id), ["torres", "denton"]);
+  });
+  it("says when a new provider starts, until that day", () => {
+    assert.equal(startLabel({ startsOn: "2027-01-04" }, "2027-01-03"), "Starts January 4");
+    assert.equal(startLabel({ startsOn: "2027-01-04" }, "2027-01-04"), null);
+    assert.equal(startLabel({ startsOn: null }, "2027-01-03"), null);
   });
   it("makes initials and button text from a name", () => {
     assert.equal(initialsOf("Dr. Maria Lopez, MD"), "ML");
+    assert.equal(initialsOf('Nicola "Nikki" Torres, WHNP'), "NT");
     assert.equal(ctaFor("Dr. Hetalkumar Shah, MD"), "Book with Dr. Shah");
     assert.equal(ctaFor("Kylee Tate, PA-C"), "Book with Kylee");
   });

@@ -38,7 +38,7 @@ export async function run({ call, check, base, admin, doctor }) {
 
   console.log("\n# Doctors");
   const list = await call(A, "GET", "/api/admin/doctors");
-  check("lists the doctors with their sign-ins", list.data?.providers?.length === 5 && list.data.logins.denton === doctor.email);
+  check("lists the doctors with their sign-ins", list.data?.providers?.length === 6 && list.data.logins.denton === doctor.email);
   const D = jar();
   await call(D, "POST", "/api/admin/session", doctor);
   check("a doctor can't use the doctors API", (await call(D, "GET", "/api/admin/doctors")).status === 403);
@@ -63,6 +63,16 @@ export async function run({ call, check, base, admin, doctor }) {
     shah.zocdocRating === 4.41 && shah.zocdocReviews === 17 && shah.zocdocReviewsUrl.endsWith("hetalkumar-shah-md-242086") && about.includes("4.41") && about.includes("hetalkumar-shah-md-242086"),
   );
   check("…a bad reviews link is refused", (await call(A, "PATCH", "/api/admin/doctors/shah", { ...shah, zocdocReviewsUrl: "javascript:alert(1)" })).status === 400);
+
+  // Nikki on top and Kylee at the bottom; the larger card and the first day are settings.
+  const order = [...about.matchAll(/id="provider-([a-z]+)"/g)].map((match) => match[1]);
+  check("the Providers page starts with Nikki and Julie and ends with Kylee", order.slice(0, 2).join() === "torres,denton" && order.at(-1) === "tate", order.join());
+  const nikki = list.data.providers.find((p) => p.id === "torres");
+  const later = await call(A, "PATCH", "/api/admin/doctors/torres", { ...nikki, featured: false, startsOn: addDays(today, 40) });
+  check("…an admin can change both", later.status === 200 && later.data.provider.featured === false && later.data.provider.startsOn === addDays(today, 40));
+  check("…the card says when she starts", /Starts [A-Z][a-z]+ \d+/.test(await pageUntil(call, "/about", (t) => /Starts [A-Z][a-z]+ \d+/.test(t))));
+  check("…a bad date is refused", (await call(A, "PATCH", "/api/admin/doctors/torres", { ...nikki, startsOn: "soon" })).status === 400);
+  await call(A, "PATCH", "/api/admin/doctors/torres", nikki);
 
   const created = await call(A, "POST", "/api/admin/doctors", {
     name: "Dr. Maria Lopez, MD",

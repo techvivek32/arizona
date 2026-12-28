@@ -8,6 +8,7 @@ import heroUltrasound from "@/assets/photos/hero-ultrasound.jpg";
 import hetalShah from "@/assets/providers/hetal-shah.jpg";
 import julieDenton from "@/assets/providers/julie-denton.jpg";
 import kyleeTate from "@/assets/providers/kylee-tate.jpg";
+import nicolaTorres from "@/assets/providers/nicola-torres.jpg";
 import phoenixAerial from "@/assets/photos/phoenix-aerial.jpg";
 import pregnancyHands from "@/assets/photos/pregnancy-hands.jpg";
 import pregnancyTest from "@/assets/photos/pregnancy-test.jpg";
@@ -142,4 +143,5 @@ export const providerPhotos = {
   hetalShah,
   julieDenton,
   kyleeTate,
+  nicolaTorres,
 } as const;

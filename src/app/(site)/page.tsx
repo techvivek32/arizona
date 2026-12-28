@@ -1,4 +1,4 @@
-import { getProviders } from "@/lib/providers";
+import { getProviders, startLabel } from "@/lib/providers";
 import type { Metadata } from "next";
 import Link from "next/link";
 import HeroCarousel, { type HeroSlide } from "@/components/site/HeroCarousel";
@@ -22,6 +22,7 @@ import {
 import { photos } from "@/lib/photos";
 import { getPlans, loadSiteContent } from "@/lib/repo";
 import { heroChips, providerCreds, quickLinks, selfPayLine, site } from "@/lib/site";
+import { arizonaTodayIso } from "@/lib/scheduling";
 import { DEFAULT_SITE_CONTENT } from "@/lib/site-content";
 import { resolveImage } from "@/lib/site-images";
 
@@ -30,6 +31,7 @@ export const metadata: Metadata = {
 };
 
 export default async function HomePage() {
+  const today = arizonaTodayIso();
   // Edited in Admin → Site content.
   const { hero } = await loadSiteContent().catch(() => DEFAULT_SITE_CONTENT);
   // The Self Pay card quotes the same prices as the Self Pay page.
@@ -173,7 +175,7 @@ export default async function HomePage() {
       {/* ------------------------------------------------------- providers -- */}
       <Section tone="sand" labelledBy="providers-title">
         <div className="grid items-center gap-16 min-[960px]:grid-cols-[1fr_1.05fr] min-[960px]:gap-20">
-          <div className="relative mx-auto w-full max-w-[540px] pb-24 min-[960px]:mx-0 min-[960px]:pb-0">
+          <div className="relative mx-auto w-full min-w-0 max-w-[540px] min-[560px]:pb-24 min-[960px]:mx-0 min-[960px]:pb-0">
             <Photo
               src={photos.ultrasoundCloseup.src}
               alt={photos.ultrasoundCloseup.alt}
@@ -181,8 +183,9 @@ export default async function HomePage() {
               position="62% 50%"
               className="aspect-[4/5] w-full"
             />
-            {/* Floating roster: the providers' names sit on the photo as a card. */}
-            <div className="reveal absolute -bottom-2 left-4 right-4 rounded-[24px] bg-white/95 p-5 shadow-lift backdrop-blur min-[560px]:left-auto min-[560px]:right-[-1.5rem] min-[560px]:w-[330px] min-[960px]:bottom-10">
+            {/* Floating roster: the providers' names sit on the photo as a card.
+                On phones it hangs below the photo, however long the list gets. */}
+            <div className="reveal relative mx-4 -mt-28 rounded-[24px] bg-white/95 p-5 shadow-lift backdrop-blur min-[560px]:absolute min-[560px]:-bottom-2 min-[560px]:mx-0 min-[560px]:mt-0 min-[560px]:right-[-1.5rem] min-[560px]:w-[330px] min-[960px]:bottom-10">
               <p className="inline-flex items-center gap-1.5 rounded-full bg-sage-soft px-3 py-1 text-[0.78rem] font-medium text-sage-ink">
                 <span className="h-1.5 w-1.5 rounded-full bg-sage" aria-hidden="true" />
                 Accepting new patients
@@ -190,12 +193,15 @@ export default async function HomePage() {
               <ul className="mt-4 space-y-3">
                 {getProviders().map((provider) => (
                   <li key={provider.name} className="flex items-center gap-3">
-                    <ProviderAvatar provider={provider} size="sm" />
+                    <ProviderAvatar provider={provider} size={provider.featured ? "roster" : "sm"} />
                     <div className="min-w-0">
                       <p className="font-display text-[1.1rem] leading-tight text-plum">
                         {provider.name}
                       </p>
                       <p className="truncate text-[0.82rem] text-plum-soft">{provider.cred}</p>
+                      {startLabel(provider, today) && (
+                        <p className="text-[0.82rem] font-medium text-wine">{startLabel(provider, today)}</p>
+                      )}
                       <ZocdocReviews
                         count={provider.zocdocReviews}
                         rating={provider.zocdocRating}

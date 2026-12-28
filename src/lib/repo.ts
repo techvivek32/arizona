@@ -126,6 +126,8 @@ function toProvider({ _id, updatedAt: _ignored, ...rest }: ProviderDoc): Provide
     badge: rest.badge ?? null,
     newPatientNote: rest.newPatientNote ?? null,
     chatEnabled: rest.chatEnabled ?? true,
+    featured: rest.featured ?? false,
+    startsOn: rest.startsOn ?? null,
     hasLogin: false,
   };
 }
@@ -280,6 +282,10 @@ export function cleanProviderInput(
     ? (input.avatar as string)
     : AVATAR_COLORS[0];
   const cta = typeof input.cta === "string" && input.cta.trim() ? input.cta.trim().slice(0, 40) : ctaFor(name);
+  const startsOn = typeof input.startsOn === "string" && input.startsOn ? input.startsOn : null;
+  if (startsOn && (!/^\d{4}-\d{2}-\d{2}$/.test(startsOn) || Number.isNaN(Date.parse(startsOn)))) {
+    throw new ProviderInputError("Enter the first day as a date");
+  }
   const optionalText = (value: unknown, max: number) =>
     typeof value === "string" && value.replace(/\s+/g, " ").trim() ? value.replace(/\s+/g, " ").trim().slice(0, max) : null;
   return {
@@ -304,6 +310,8 @@ export function cleanProviderInput(
     badge: optionalText(input.badge, 60),
     newPatientNote: optionalText(input.newPatientNote, 400),
     chatEnabled: input.chatEnabled !== false,
+    featured: input.featured === true,
+    startsOn,
   };
 }
 

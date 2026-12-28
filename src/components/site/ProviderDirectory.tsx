@@ -8,7 +8,7 @@ import { track } from "@/components/analytics/track";
 import { isOfficeId } from "@/lib/scheduling";
 import { site } from "@/lib/site";
 import { getOffices } from "@/lib/site-content";
-import { getProviders, type Provider, zocdocReviewsHref } from "@/lib/providers";
+import { getProviders, type Provider, startLabel, zocdocReviewsHref } from "@/lib/providers";
 import Ico from "./Ico";
 import ProviderAvatar from "./ProviderAvatar";
 import ZocdocReviews from "./ZocdocReviews";
@@ -82,11 +82,19 @@ export default function ProviderDirectory() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Featured providers are two to a row; so are the rest when threes would
+  // leave the last one alone.
+  const pairs = getProviders().filter((provider) => !provider.featured).length % 3 === 1;
+
   return (
     <>
-      <ul className="grid gap-5 min-[760px]:grid-cols-2 min-[1100px]:grid-cols-3">
+      <ul className="grid gap-5 min-[760px]:grid-cols-2 min-[1100px]:grid-cols-6">
         {getProviders().map((provider) => (
-          <li key={provider.id} id={`provider-${provider.id}`} className="scroll-mt-28">
+          <li
+            key={provider.id}
+            id={`provider-${provider.id}`}
+            className={`scroll-mt-28 ${provider.featured || pairs ? "min-[1100px]:col-span-3" : "min-[1100px]:col-span-2"}`}
+          >
             <ProviderCard
               provider={provider}
               onOpen={() => show(provider)}
@@ -135,28 +143,31 @@ function ProviderCard({
   onBook: () => void;
 }) {
   const focus: readonly string[] = provider.focus;
+  const { featured } = provider;
+  const shownFocus = featured ? 6 : 3;
+  const badge = startLabel(provider, useBooking().todayIso) ?? provider.badge;
   return (
     <article className="group flex h-full flex-col overflow-hidden rounded-[24px] border border-mist bg-white transition duration-300 hover:-translate-y-1 hover:shadow-lift">
-      <div className={`relative h-24 bg-linear-to-br ${provider.avatar}`}>
+      <div className={`relative bg-linear-to-br ${provider.avatar} ${featured ? "h-32" : "h-24"}`}>
         <span
           aria-hidden="true"
           className="absolute inset-0 bg-[radial-gradient(circle_at_85%_10%,rgba(255,255,255,.28),transparent_55%)]"
         />
         <span
           className={`absolute right-4 top-4 inline-flex max-w-[calc(100%-2rem)] items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[0.74rem] font-medium ${
-            provider.badge ? "text-plum" : "text-sage-ink"
+            badge ? "text-plum" : "text-sage-ink"
           }`}
         >
-          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${provider.badge ? "bg-wine" : "bg-sage"}`} aria-hidden="true" />
-          {provider.badge ?? "Accepting new patients"}
+          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${badge ? "bg-wine" : "bg-sage"}`} aria-hidden="true" />
+          {badge ?? "Accepting new patients"}
         </span>
-        <div className="absolute -bottom-12 left-6">
-          <ProviderAvatar provider={provider} size="md" />
+        <div className={`absolute left-6 ${featured ? "-bottom-16" : "-bottom-12"}`}>
+          <ProviderAvatar provider={provider} size={featured ? "feature" : "md"} />
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col px-6 pb-6 pt-16">
-        <h3 className="font-display text-[1.5rem] leading-tight text-plum">{provider.name}</h3>
+      <div className={`flex flex-1 flex-col px-6 pb-6 ${featured ? "pt-20" : "pt-16"}`}>
+        <h3 className={`font-display leading-tight text-plum ${featured ? "text-[1.85rem]" : "text-[1.5rem]"}`}>{provider.name}</h3>
         <p className="mt-1 text-[0.92rem] font-medium text-sage-ink">{provider.cred}</p>
         <div className="mt-2 flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1">
           <ZocdocReviews count={provider.zocdocReviews} rating={provider.zocdocRating} />
@@ -173,7 +184,7 @@ function ProviderCard({
 
         {focus.length > 0 && (
           <ul className="mt-4 flex flex-wrap gap-1.5">
-            {focus.slice(0, 3).map((reason) => (
+            {focus.slice(0, shownFocus).map((reason) => (
               <li
                 key={reason}
                 className="rounded-full border border-mist bg-ivory px-2.5 py-0.5 text-[0.8rem] text-plum"
@@ -181,9 +192,9 @@ function ProviderCard({
                 {reason}
               </li>
             ))}
-            {focus.length > 3 && (
+            {focus.length > shownFocus && (
               <li className="rounded-full px-1.5 py-0.5 text-[0.8rem] text-plum-soft">
-                +{focus.length - 3} more
+                +{focus.length - shownFocus} more
               </li>
             )}
           </ul>
@@ -219,6 +230,7 @@ function ProviderProfile({
 }) {
   const focus: readonly string[] = provider.focus;
   const certifications: readonly string[] = provider.certifications;
+  const { todayIso } = useBooking();
   return (
     <div className="flex max-h-[min(92vh,900px)] flex-col">
       {/* ------------------------------------------------------ header -- */}
@@ -266,7 +278,7 @@ function ProviderProfile({
               ) : null}
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[0.82rem]">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-white" aria-hidden="true" />
-                {provider.badge ?? "Accepting new patients"}
+                {startLabel(provider, todayIso) ?? provider.badge ?? "Accepting new patients"}
               </span>
             </div>
           </div>

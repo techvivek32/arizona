@@ -66,6 +66,10 @@ export type Provider = {
    * staff sign-in to read and answer chats. No sign-in, no Chat button.
    */
   hasLogin: boolean;
+  /** Shown larger than the others on the Providers page and the home page. */
+  featured: boolean;
+  /** First day at the practice (YYYY-MM-DD): the card says "Starts January 4" until then. */
+  startsOn: string | null;
   order: number;
 };
 
@@ -98,11 +102,19 @@ export function initialsOf(name: string): string {
       .replace(/^dr\.?\s+/i, "")
       .split(",")[0]
       .split(/\s+/)
-      .filter(Boolean)
+      // Letters first: skips a quoted nickname, Nicola "Nikki" Torres → NT.
+      .filter((part) => /^\p{L}/u.test(part))
       .slice(0, 2)
       .map((part) => part[0]?.toUpperCase() ?? "")
       .join("") || "?"
   );
+}
+
+/** "Starts January 4" until a new provider's first day; null from that day on. */
+export function startLabel(provider: Pick<Provider, "startsOn">, todayIso: string): string | null {
+  if (!provider.startsOn || provider.startsOn <= todayIso) return null;
+  const day = new Date(`${provider.startsOn}T00:00:00Z`);
+  return `Starts ${day.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" })}`;
 }
 
 /** "Dr. Hetalkumar Shah, MD" → "Book with Dr. Shah"; "Kylee Tate, PA-C" → "Book with Kylee". */
@@ -146,6 +158,8 @@ export const DEFAULT_PROVIDERS: Provider[] = seedProviders.map((provider, order)
   ...seedRouting(provider),
   chatEnabled: true,
   hasLogin: false,
+  featured: "featured" in provider,
+  startsOn: "startsOn" in provider ? provider.startsOn : null,
   order,
 }));
 

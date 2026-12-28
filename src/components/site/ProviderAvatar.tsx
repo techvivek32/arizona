@@ -8,6 +8,9 @@ const SIZES = {
   md: { box: "h-24 w-24 text-[2rem]", px: 96 },
   // /book provider cards: md, but smaller on phones so the times sit higher.
   card: { box: "h-24 w-24 text-[2rem] max-sm:h-16 max-sm:w-16 max-sm:text-[1.5rem]", px: 96 },
+  // Providers shown larger than the rest: home page list, then Providers page.
+  roster: { box: "h-20 w-20 text-[1.7rem] max-sm:h-16 max-sm:w-16 max-sm:text-[1.3rem]", px: 80 },
+  feature: { box: "h-36 w-36 text-[3rem]", px: 144 },
   lg: { box: "h-28 w-28 text-[2.4rem]", px: 112 },
 };
 

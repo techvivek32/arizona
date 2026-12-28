@@ -20,8 +20,8 @@ export async function run({ call, check, db, admin, doctor }) {
   const about = await pageUntil(call, "/about", (t) => t.includes(BADGE));
   check("the Providers page shows the badge on both cards", (about.match(new RegExp(BADGE, "g")) ?? []).length >= 2);
   check("…and the note under their description", about.includes(NOTE) && about.includes("they will schedule you with Dr. Erickson or Dr. Cook if needed"));
-  check("…with Book buttons only on the three providers who take online booking", bookButtons(about) === 3, `found ${bookButtons(about)}`);
-  check("…and \"View profile\" on all five", (about.match(/View profile/g) ?? []).length === 5);
+  check("…with Book buttons only on the four providers who take online booking", bookButtons(about) === 4, `found ${bookButtons(about)}`);
+  check("…and \"View profile\" on all six", (about.match(/View profile/g) ?? []).length === 6);
 
   // Online booking can't reach them, even with their own times on the schedule.
   const day = addDays(mondayOf(arizonaToday()), 14);
