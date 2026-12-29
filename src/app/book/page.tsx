@@ -11,13 +11,14 @@ import { BookingProvider, type Reschedule } from "@/components/booking-context";
 import { LangProvider, LanguageToggle } from "@/components/lang-context";
 import { t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang-server";
-import { practice, pregnancyReason } from "@/lib/practice";
+import { defaultVisitReason, practice, pregnancyReason } from "@/lib/practice";
 import { getBookableProviders } from "@/lib/providers";
 import AlreadyBookedNotice from "@/components/AlreadyBookedNotice";
 import { appointmentLabel } from "@/lib/appointment-label";
 import { getUserSession } from "@/lib/auth";
 import { manageToken } from "@/lib/booking-links";
-import { getBookingByToken, getOfficeHours, getProviderReasons, hasStarted, nextUpcomingBooking } from "@/lib/repo";
+import { nextOpenTimes } from "@/lib/quick-times";
+import { getAvailability, getBookingByToken, getOfficeHours, getProviderReasons, hasStarted, nextUpcomingBooking } from "@/lib/repo";
 import { arizonaTodayIso, isOfficeId, isProviderId } from "@/lib/scheduling";
 
 export const metadata: Metadata = {
@@ -104,6 +105,23 @@ export default async function BookPage({
   const lists: Record<string, readonly string[]> = providerReasons;
   const adReason = pregnancyReason(getBookableProviders().map((item) => lists[item.id] ?? []));
 
+  // Ad visitors get the next open times in the page itself, before any script
+  // has loaded. /book?time=… is one of them tapped that early.
+  const quickTimes = fromMeta && !upcoming;
+  const wanted = reschedule || upcoming ? undefined : first("time");
+  const bookable: string[] = getBookableProviders().map((item) => item.id);
+  const openDays =
+    quickTimes || wanted
+      ? await getAvailability(todayIso, 14, {
+          officeId: isOfficeId(office) ? office : null,
+          allowedProviders: bookable,
+        }).catch(() => null)
+      : null;
+  const firstTimes = openDays && nextOpenTimes(openDays, bookable, lists, adReason ?? defaultVisitReason);
+  const initialTime = wanted
+    ? (openDays ?? []).flatMap((day) => day.slots.filter((slot) => slot.id === wanted).map((slot) => ({ iso: day.iso, slot })))[0]
+    : undefined;
+
   return (
     <LangProvider initial={lang}>
       <BookingProvider
@@ -115,6 +133,7 @@ export default async function BookPage({
         initialReschedule={reschedule}
         // The ad offers a free pregnancy test: start on that reason (still changeable).
         initialReason={fromMeta ? adReason : undefined}
+        initialTime={initialTime}
       >
         <div lang={lang} className="min-h-screen bg-cream text-ink">
           {/* Phones (max-sm) get a tighter header so the first open times show
@@ -158,7 +177,7 @@ export default async function BookPage({
                     alt={practice.photoAlt}
                     width={120}
                     height={120}
-                    preload
+                    preload={!fromMeta}
                     className={`h-24 w-24 shrink-0 rounded-xl border border-line bg-white object-contain p-1.5 max-sm:h-16 max-sm:w-16 max-sm:p-1 ${
                       fromMeta ? "max-sm:hidden" : ""
                     }`}
@@ -193,7 +212,7 @@ export default async function BookPage({
                 </div>
             </div>
 
-            <ProviderSlots hours={hours} quickTimes={fromMeta && !upcoming} />
+            <ProviderSlots hours={hours} quickTimes={quickTimes} firstTimes={firstTimes} />
 
             <div className="mt-12 max-w-3xl">
               <ProfilePanel hours={hours} />

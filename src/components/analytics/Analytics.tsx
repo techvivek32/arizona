@@ -61,6 +61,26 @@ function getServerSnapshot(): "unread" {
   return "unread";
 }
 
+/**
+ * Someone who tapped one of our ads came to book: on a phone the question
+ * covered part of their first screen, with the brightest button on it. So on
+ * /book it waits until they scroll down. Until then nothing is loaded, the
+ * same as when the question is ignored.
+ */
+let scrolled = false;
+
+function subscribeScroll(onChange: () => void) {
+  const onScroll = () => {
+    if (scrolled || window.scrollY < window.innerHeight * 0.75) return;
+    scrolled = true;
+    onChange();
+  };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  return () => window.removeEventListener("scroll", onScroll);
+}
+
+const noticeWaits = () => !scrolled && document.querySelector("[data-ad-visit]") !== null;
+
 function writeConsent(value: Consent) {
   document.cookie = `${CONSENT_COOKIE}=${value};path=/;max-age=${SIX_MONTHS};samesite=lax`;
   for (const listener of listeners) listener();
@@ -254,6 +274,7 @@ function TrackingNotice({ onChoose }: { onChoose: (value: Consent) => void }) {
 export default function Analytics({ nonce }: { nonce?: string }) {
   const consent = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const choose = useCallback((value: Consent) => writeConsent(value), []);
+  const waits = useSyncExternalStore(subscribeScroll, noticeWaits, () => true);
   const pathname = usePathname();
 
   // The pixel loads on the first public page a visitor reaches. Someone who
@@ -274,7 +295,7 @@ export default function Analytics({ nonce }: { nonce?: string }) {
     <>
       {consent === "granted" && publicSeen && PIXEL_ID && <MetaPixel nonce={nonce} />}
       {consent === "granted" && publicSeen && google && <GoogleTag nonce={nonce} />}
-      {consent === null && <TrackingNotice onChoose={choose} />}
+      {consent === null && !waits && <TrackingNotice onChoose={choose} />}
     </>
   );
 }

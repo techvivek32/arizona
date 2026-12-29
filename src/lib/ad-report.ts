@@ -9,6 +9,8 @@ export type AdTotals = {
   impressions: number;
   clicks: number;
   visit: number;
+  stay: number;
+  call: number;
   time: number;
   form: number;
   code: number;
@@ -19,7 +21,7 @@ export type AdTotals = {
 export type AdLine = AdTotals & { key: string; title: string; note?: string };
 
 const zero = (): AdTotals => ({
-  spend: 0, impressions: 0, clicks: 0, visit: 0, time: 0, form: 0, code: 0, booked: 0, newPatients: 0, cancelled: 0,
+  spend: 0, impressions: 0, clicks: 0, visit: 0, stay: 0, call: 0, time: 0, form: 0, code: 0, booked: 0, newPatients: 0, cancelled: 0,
 });
 
 /** The Arizona date (UTC−7 all year) of a moment. */
@@ -69,7 +71,7 @@ export function adReport(bookings: Booking[], visits: AdVisitRow[], meta: MetaAd
     add(row.day, row.campaign, row.ad, { spend: row.spend, impressions: row.impressions, clicks: row.clicks });
   }
   for (const row of visits) {
-    add(row.day, row.campaign, row.ad, { visit: row.visit, time: row.time, form: row.form, code: row.code });
+    add(row.day, row.campaign, row.ad, { visit: row.visit, stay: row.stay, call: row.call, time: row.time, form: row.form, code: row.code });
   }
   for (const booking of bookings) {
     if (!booking.createdAt) continue;

@@ -5,7 +5,9 @@
  * about the person is stored or sent to Meta. Shared by the browser helper,
  * the API route and the admin page.
  */
-export const AD_STEPS = ["visit", "time", "form", "code"] as const;
+export const AD_STEPS = ["visit", "stay", "call", "time", "form", "code"] as const;
+/** "stay": had the page in front of them this long. Fewer means a mis-tap, or no real person. */
+export const STAY_SECONDS = 10;
 export type AdStep = (typeof AD_STEPS)[number];
 
 export const isAdStep = (value: unknown): value is AdStep =>

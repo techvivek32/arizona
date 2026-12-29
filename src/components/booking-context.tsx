@@ -97,6 +97,7 @@ export function BookingProvider({
   initialProviderId = "any",
   initialReschedule = null,
   initialReason,
+  initialTime = null,
   children,
 }: {
   todayIso: string;
@@ -107,6 +108,8 @@ export function BookingProvider({
   initialReschedule?: Reschedule;
   /** A reason to start on, e.g. "Pregnancy Test" for visitors from the pregnancy-test ad. */
   initialReason?: string;
+  /** Open the form on this time straight away (/book?time=…, see QuickTimes). */
+  initialTime?: PreselectedSlot | null;
   children: React.ReactNode;
 }) {
   const [reason, setReason] = useState<string>(
@@ -139,6 +142,18 @@ export function BookingProvider({
   useEffect(() => {
     if (initialReschedule) return;
     const timer = window.setTimeout(() => {
+      if (initialTime) {
+        // Once: a reload or the Back button shouldn't open the form again.
+        const url = new URL(window.location.href);
+        if (!url.searchParams.has("time")) return;
+        url.searchParams.delete("time");
+        window.history.replaceState(null, "", url);
+        if (initialTime.slot.providerId) setProviderId(initialTime.slot.providerId as ProviderChoice);
+        setBookingIso(initialTime.iso);
+        setBookingSlot(initialTime);
+        setBookingOpen(true);
+        return;
+      }
       const draft = loadDraft();
       const picked = draft?.picked;
       if (!draft || !picked || picked.iso < todayIso) return;
@@ -158,7 +173,7 @@ export function BookingProvider({
       setBookingOpen(true);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [initialReschedule, todayIso]);
+  }, [initialReschedule, initialTime, todayIso]);
 
   // One lock so closing the stacked insurance modal doesn't unlock the page
   // while the booking modal is still open.

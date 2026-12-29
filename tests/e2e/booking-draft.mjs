@@ -108,6 +108,20 @@ export async function run({ call, check, base, db, mailDir, admin }) {
     check("ad visitors on a phone get the next open times first", await until(`${quick}.length > 0`));
     const fits = await js(`(() => { const r = ${quick}[0].getBoundingClientRect(); return r.height > 0 && r.bottom < innerHeight - 150 ? "" : JSON.stringify(r); })()`);
     check("…on the first screen, clear of the cookie notice", fits === "", fits);
+    check("the cookie notice waits while an ad visitor is on the first screen", !(await js(`!!document.querySelector('[aria-label="Cookie notice"]')`)));
+    await js(`window.scrollTo({ top: innerHeight, behavior: "instant" })`);
+    check("…and asks once they scroll down", await until(`!!document.querySelector('[aria-label="Cookie notice"]')`));
+    await js(`window.scrollTo({ top: 0, behavior: "instant" })`);
+    check("staying on the page for 10 seconds is counted", await until(`(localStorage.getItem("awsp_ad_steps") ?? "").includes("stay")`));
+    const html = await fetch(`${base}/book?utm_source=meta`).then((response) => response.text());
+    const inPage = html.match(/<button[^>]*name="time"[^>]*value="([^"]+)"|<button[^>]*value="([^"]+)"[^>]*name="time"/);
+    check("the open times are in the page before any script runs", Boolean(inPage));
+    await open(`/book?time=${inPage?.[1] ?? inPage?.[2]}`);
+    check("a time tapped before the scripts loaded opens the form", await until(`!!document.querySelector('[role=dialog]')`));
+    check("…once: the address no longer carries it", !(await js("location.search.includes('time=')")));
+    await js("localStorage.removeItem('awsp_booking_draft')");
+    await open("/book?utm_source=meta");
+    await until(`${quick}.length > 0`);
     check("…each on its own day, soonest first", await js(`(() => { const d = ${quick}.map((b) => b.getAttribute("aria-label").split(",").slice(0, 2).join()); return new Set(d).size === d.length && d.length <= 3; })()`));
 
     // The office's own reason list, without "Pregnancy Test" on it (as live).
@@ -208,8 +222,8 @@ export async function run({ call, check, base, db, mailDir, admin }) {
     const counted = await db.collection("ad_visits").find().toArray();
     const sum = (step) => counted.reduce((total, row) => total + (row[step] ?? 0), 0);
     check("the ad visitor counts once at each step, however often the page reloads",
-      ["visit", "time", "form", "code"].every((step) => sum(step) === 1), JSON.stringify(counted));
-    check("…and only totals are stored", counted.every((row) => Object.keys(row).every((key) => ["_id", "day", "campaign", "ad", "visit", "time", "form", "code"].includes(key))));
+      ["visit", "stay", "time", "form", "code"].every((step) => sum(step) === 1), JSON.stringify(counted));
+    check("…and only totals are stored", counted.every((row) => Object.keys(row).every((key) => ["_id", "day", "campaign", "ad", "visit", "stay", "call", "time", "form", "code"].includes(key))));
     check("no JS errors", errors.length === 0, errors.join(" | "));
     ws.close();
   } finally {

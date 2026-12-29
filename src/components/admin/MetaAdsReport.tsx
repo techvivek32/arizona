@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { adReport, bookingCampaign, withinDays, type AdLine } from "@/lib/ad-report";
-import type { AdVisitRow } from "@/lib/ad-steps";
+import { STAY_SECONDS, type AdVisitRow } from "@/lib/ad-steps";
 import { addDays, formatShort } from "@/lib/availability";
 import type { MetaAdDay } from "@/lib/meta-ads";
 import { bookingPatientName, type Booking } from "@/lib/models";
@@ -26,6 +26,8 @@ const bookedAt = (iso: string) =>
 
 /** Visits have been counted since this day; before it only bookings (and Meta's own numbers) are known. */
 const VISITS_SINCE = "Dec 23, 2026";
+/** "Stayed" and "tapped to call" were added later. */
+const STAYS_SINCE = "Dec 29, 2026";
 
 type MetaState = { state: "off" } | { state: "error"; message: string } | { state: "ok"; fetchedAt: string };
 
@@ -87,9 +89,11 @@ export default function MetaAdsReport({
 
   const steps = [
     { label: "Opened the booking page", value: total.visit },
+    { label: `Stayed ${STAY_SECONDS} seconds or more`, value: total.stay },
     { label: "Picked a time", value: total.time },
     { label: "Reached the form", value: total.form },
     { label: "Asked for the email code", value: total.code },
+    { label: "Tapped the phone number instead", value: total.call },
   ];
 
   return (
@@ -196,7 +200,7 @@ export default function MetaAdsReport({
             ))}
           </ul>
           <p className="mt-3 text-[12px] text-plum-soft">
-            Counted since {VISITS_SINCE}. Each person counts once a day. Signed-in patients don&apos;t need the email code.
+            Counted since {VISITS_SINCE}; &ldquo;Stayed&rdquo; and &ldquo;Tapped the phone number&rdquo; since {STAYS_SINCE}. Each person counts once a day. Signed-in patients don&apos;t need the email code.
           </p>
         </section>
 
@@ -350,6 +354,8 @@ function Lines({
         ]
       : []),
     { label: "Visited", value: (line) => line.visit },
+    { label: "Stayed", value: (line) => line.stay },
+    { label: "Tapped to call", value: (line) => line.call },
     { label: "Picked a time", value: (line) => line.time },
     { label: "Reached form", value: (line) => line.form },
     { label: "Booked", value: (line) => line.booked },

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { addDays, type DayAvailability, type DaySlot } from "@/lib/availability";
 import { monthDay, shortDate, weekdayShort, type Lang } from "@/lib/i18n";
-import { timeToMinutes } from "@/lib/models";
+import { nextOpenTimes, type QuickTime } from "@/lib/quick-times";
 import {
   hoursEmpty,
   officeById,
@@ -43,10 +43,13 @@ const LANGUAGE_ES: Record<string, string> = {
 export default function ProviderSlots({
   hours,
   quickTimes = false,
+  firstTimes = null,
 }: {
   hours: OfficeHours | null;
   /** Visitors from our Meta ads, on phones: the next open times come first. */
   quickTimes?: boolean;
+  /** Those times as the server found them, shown until the full list has loaded. */
+  firstTimes?: QuickTime[] | null;
 }) {
   const { todayIso, officeId, setOfficeId, providerId, version } = useBooking();
   // A "Book again with …" link puts that provider first; later clicks don't reorder.
@@ -97,7 +100,7 @@ export default function ProviderSlots({
     // max-sm: phones get tighter spacing so the first open times fit on the
     // first screen, above the cookie notice.
     <section aria-labelledby="providers-title" className={`mt-12 ${quickTimes ? "max-sm:mt-3" : "max-sm:mt-6"}`}>
-      {quickTimes && <QuickTimes days={days} />}
+      {quickTimes && <QuickTimes days={days} first={firstTimes} />}
       <h2
         id="providers-title"
         className="text-[26px] font-bold leading-tight tracking-tight max-sm:text-[22px]"
@@ -141,35 +144,25 @@ export default function ProviderSlots({
 
 /**
  * Phones only: the first open time on each of the next three open days, one
- * tap from the form. Only providers who take the reason the visitor came for
- * (the ad's "Pregnancy Test"), when any do. The full lists follow below.
+ * tap from the form (see src/lib/quick-times.ts). The server puts them in the
+ * page, so they show before any script has loaded, and a tap that early still
+ * works: the button then submits the form and /book?time=… opens on that time.
+ * The full lists follow below.
  */
-function QuickTimes({ days }: { days: DayAvailability[] | null }) {
+function QuickTimes({ days, first }: { days: DayAvailability[] | null; first: QuickTime[] | null }) {
   const { openBooking, setProviderId, providerReasons, reason } = useBooking();
   const { lang, tr } = useLang();
-  const bookable = new Set<string>(getBookableProviders().map((provider) => provider.id));
-  const takes = (slot: DaySlot) => {
-    const reasons = slot.providerId ? providerReasons[slot.providerId] : undefined;
-    return !reasons || reasons.includes(reason);
-  };
-  const firstTimes = (fits: (slot: DaySlot) => boolean) =>
-    (days ?? [])
-      .flatMap((day) => {
-        const slots = day.slots
-          .filter((slot) => slot.providerId && bookable.has(slot.providerId) && fits(slot))
-          .sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
-        return slots[0] ? [{ iso: day.iso, slot: slots[0] }] : [];
-      })
-      .slice(0, 3);
-  const suited = firstTimes(takes);
-  const next = suited.length > 0 ? suited : firstTimes(() => true);
-  if (days !== null && next.length === 0) return null;
+  const next =
+    days === null
+      ? first
+      : nextOpenTimes(days, getBookableProviders().map((provider) => provider.id), providerReasons, reason);
+  if (next !== null && next.length === 0) return null;
 
   return (
     <div role="group" aria-label={tr.quickTimesTitle} data-quick-times className="mb-6 sm:hidden">
       <p className="text-[16px] font-bold leading-tight">{tr.quickTimesTitle}</p>
-      <div className="mt-2 grid grid-cols-3 gap-2">
-        {days === null
+      <form action="/book" className="mt-2 grid grid-cols-3 gap-2">
+        {next === null
           ? [0, 1, 2].map((n) => <span key={n} className="block h-[78px] animate-pulse rounded-lg bg-cream-deep" />)
           : next.map(({ iso, slot }) => {
               const who = slot.providerId ? shortProviderName(slot.providerId) : "";
@@ -177,8 +170,11 @@ function QuickTimes({ days }: { days: DayAvailability[] | null }) {
               return (
                 <button
                   key={slot.id}
-                  type="button"
-                  onClick={() => {
+                  type="submit"
+                  name="time"
+                  value={slot.id}
+                  onClick={(event) => {
+                    event.preventDefault();
                     setProviderId(slot.providerId as ProviderId);
                     openBooking(iso, { iso, slot });
                   }}
@@ -191,7 +187,7 @@ function QuickTimes({ days }: { days: DayAvailability[] | null }) {
                 </button>
               );
             })}
-      </div>
+      </form>
     </div>
   );
 }

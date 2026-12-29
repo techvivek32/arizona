@@ -24,5 +24,5 @@ export async function listAdVisits(sinceDay: string): Promise<AdVisitRow[]> {
     .sort({ day: -1 })
     .limit(5000)
     .toArray();
-  return docs.map(({ day, campaign, ad, visit = 0, time = 0, form = 0, code = 0 }) => ({ day, campaign, ad, visit, time, form, code }));
+  return docs.map(({ day, campaign, ad, visit = 0, stay = 0, call = 0, time = 0, form = 0, code = 0 }) => ({ day, campaign, ad, visit, stay, call, time, form, code }));
 }

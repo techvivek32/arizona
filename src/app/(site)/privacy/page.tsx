@@ -217,7 +217,7 @@ export default async function PrivacyPage() {
                 our own cookie, noting which ad campaign link you arrived from (for 30 days). If you
                 book, our office sees that the booking came from that campaign, so we can tell which
                 ads help people find care. We also count, as daily totals only, how many visitors from each
-                ad open our booking page and how far they get in the form, with nothing that says who
+                ad open our booking page, stay on it, tap our phone number and how far they get in the form, with nothing that says who
                 they are. It is kept in our own records and never shared.
               </>,
               <>
