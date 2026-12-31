@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { readJson, teamRoute } from "@/lib/api-helpers";
 import { createSlots, listSlotBookings, listSlots } from "@/lib/repo";
 import { addDays } from "@/lib/availability";
+import { auditDay, auditPlace, auditSchedule } from "@/lib/schedule-audit";
 import { arizonaTodayIso, isOfficeId, isProviderId, normaliseTime } from "@/lib/scheduling";
 
 export const dynamic = "force-dynamic";
@@ -93,5 +94,9 @@ export const POST = teamRoute(async (request) => {
     providerId: body.providerId,
     officeId: body.officeId,
   });
+  if (result.added > 0) {
+    const days = dates.length === 1 ? auditDay(dates[0]) : `${dates.length} days, ${auditDay(dates[0])} to ${auditDay(dates[dates.length - 1])}`;
+    await auditSchedule("slot.add", `${auditPlace(body.providerId, body.officeId)}: ${days} (${result.added} added)`);
+  }
   return NextResponse.json(result, { status: 201 });
 });

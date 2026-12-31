@@ -42,8 +42,8 @@ export default async function ActivityPage({
     <div>
       <h1 className="font-display text-[2rem] font-semibold leading-tight">Activity log</h1>
       <p className="mt-1 max-w-[75ch] text-[15px] text-plum-soft">
-        Who looked at or changed patient records, and staff sign-ins. Entries name the staff member and the record —
-        never a patient&apos;s details. Times are Arizona time. Kept permanently.
+        Who looked at or changed patient records, staff sign-ins, and changes to appointment slots and holidays.
+        Entries name the staff account and the record — never a patient&apos;s details. Times are Arizona time. Kept permanently.
       </p>
 
       {filtered && (

@@ -6,7 +6,8 @@ import { ipFromHeaders } from "./rate-limit";
 
 /**
  * Activity log (HIPAA audit controls, §164.312(b)): who looked at or changed
- * patient records, and staff sign-ins. Entries name the staff member and the
+ * patient records, staff sign-ins, and changes to appointment slots and
+ * holidays (src/lib/schedule-audit.ts). Entries name the staff member and the
  * record's id — never a patient's name, contact details or health
  * information — so the log itself holds no PHI. Kept indefinitely (HIPAA asks
  * for six years); nothing in the app deletes it.
@@ -29,7 +30,16 @@ export type AuditAction =
   | "chat.open"
   | "email.send"
   | "staff.signin"
-  | "staff.signin_failed";
+  | "staff.signin_failed"
+  | "holiday.add"
+  | "holiday.change"
+  | "holiday.delete"
+  | "schedule.week"
+  | "schedule.fixed"
+  | "slot.add"
+  | "slot.on"
+  | "slot.off"
+  | "slot.delete";
 
 export const AUDIT_LABELS: Record<AuditAction, string> = {
   "bookings.list": "Viewed the bookings list",
@@ -50,6 +60,15 @@ export const AUDIT_LABELS: Record<AuditAction, string> = {
   "email.send": "Emailed a patient",
   "staff.signin": "Signed in",
   "staff.signin_failed": "Failed sign-in",
+  "holiday.add": "Added a holiday (day closed)",
+  "holiday.change": "Changed a holiday",
+  "holiday.delete": "Deleted a holiday (day opened)",
+  "schedule.week": "Saved a week plan",
+  "schedule.fixed": "Saved the fixed weekly schedule",
+  "slot.add": "Added appointment times",
+  "slot.on": "Switched an appointment time on",
+  "slot.off": "Switched an appointment time off",
+  "slot.delete": "Deleted an appointment time",
 };
 
 export type AuditTarget = { type: "booking" | "patient" | "chat" | "staff"; id: string };

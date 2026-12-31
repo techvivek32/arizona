@@ -69,6 +69,32 @@ export async function run({ call, check, db, admin, doctor }) {
     );
   }
 
+  // Appointment slots and holidays: who opened or closed what.
+  const day = `${Number(arizonaToday().slice(0, 4)) + 1}-07-04`;
+  const said = async (action) => (await latest({ action, "actor.id": adminId, at: { $gte: since } }))?.detail ?? "";
+  await call(A, "POST", "/api/admin/holidays", { date: day, reason: "Audit day" });
+  check("adding a holiday is recorded with the day and reason", /Jul 4, \d{4}: Audit day$/.test(await said("holiday.add")), await said("holiday.add"));
+  await call(A, "PATCH", "/api/admin/holidays", { from: day, date: day.replace("-04", "-05"), reason: "Audit day" });
+  check("…moving it, from and to", /Jul 4, \d{4} → .*Jul 5, \d{4}/.test(await said("holiday.change")), await said("holiday.change"));
+  await call(A, "DELETE", "/api/admin/holidays", { date: day.replace("-04", "-05") });
+  check("…and deleting it", /Jul 5/.test(await said("holiday.delete")), await said("holiday.delete"));
+  const refusedBefore = await log.countDocuments({ action: "holiday.add" });
+  await call(A, "POST", "/api/admin/holidays", { date: "2020-01-01" });
+  check("a refused holiday isn't recorded", (await log.countDocuments({ action: "holiday.add" })) === refusedBefore);
+  const made = await call(A, "POST", "/api/admin/slots", { dates: [day], times: ["6:10 am"], providerId: "denton", officeId: "maryvale" });
+  check("adding times is recorded with the provider and office", made.status === 201 && /Denton.*Maryvale: .*Jul 4.*\(1 added\)/.test(await said("slot.add")), await said("slot.add"));
+  const slotId = (await db.collection("slots").findOne({ date: day, time: "6:10 am" }))?._id.toString();
+  await call(A, "PATCH", `/api/admin/slots/${slotId}`, { active: false });
+  check("…switching one off", /Jul 4, \d{4}, 6:10 am: .*Denton/.test(await said("slot.off")), await said("slot.off"));
+  await call(A, "DELETE", `/api/admin/slots/${slotId}`);
+  check("…and deleting it", /6:10 am/.test(await said("slot.delete")), await said("slot.delete"));
+  await call(A, "PUT", "/api/admin/schedule", { week: day, rows: [{ weekday: 2, officeId: "maryvale", providerId: "denton", times: ["8:00 am"] }] });
+  check("saving a week plan is recorded with its open days", /: open Tue$/.test(await said("schedule.week")), await said("schedule.week"));
+  await call(A, "PUT", "/api/admin/schedule", { week: day, reset: true });
+  check("…and putting the fixed schedule back", /fixed schedule$/.test(await said("schedule.week")), await said("schedule.week"));
+  const everything = (await call(A, "GET", "/admin/activity")).text;
+  check("the Activity log page shows them", everything.includes("Added a holiday (day closed)") && everything.includes("Saved a week plan"));
+
   // No patient details in the log.
   const entries = JSON.stringify(await log.find({ "target.id": id }).toArray());
   check(

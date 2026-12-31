@@ -8,6 +8,7 @@ import {
   saveMasterSchedule,
   saveWeekSchedule,
 } from "@/lib/repo";
+import { auditDay, auditOpenDays, auditSchedule } from "@/lib/schedule-audit";
 import { arizonaTodayIso, cleanSchedule } from "@/lib/scheduling";
 
 export const dynamic = "force-dynamic";
@@ -39,9 +40,11 @@ export const PUT = teamRoute(async (request) => {
     if (!body.week || !ISO.test(body.week)) {
       return NextResponse.json({ error: "Pick a week" }, { status: 400 });
     }
-    return save(() =>
-      getMasterSchedule().then((rows) => saveWeekSchedule(body.week!, rows, { custom: false })),
-    );
+    return save(async () => {
+      const result = await saveWeekSchedule(body.week!, await getMasterSchedule(), { custom: false });
+      await auditSchedule("schedule.week", `Week with ${auditDay(body.week!)}: back to the fixed schedule`);
+      return result;
+    });
   }
 
   if (!Array.isArray(body.rows)) {
@@ -55,12 +58,22 @@ export const PUT = teamRoute(async (request) => {
     );
   }
 
-  if (body.master) return save(() => saveMasterSchedule(rows));
+  if (body.master) {
+    return save(async () => {
+      const result = await saveMasterSchedule(rows);
+      await auditSchedule("schedule.fixed", `Every week: ${auditOpenDays(rows)}`);
+      return result;
+    });
+  }
 
   if (!body.week || !ISO.test(body.week)) {
     return NextResponse.json({ error: "Pick a week" }, { status: 400 });
   }
-  return save(() => saveWeekSchedule(body.week!, rows, { custom: true }));
+  return save(async () => {
+    const result = await saveWeekSchedule(body.week!, rows, { custom: true });
+    await auditSchedule("schedule.week", `Week with ${auditDay(body.week!)}: ${auditOpenDays(rows)}`);
+    return result;
+  });
 });
 
 async function save(run: () => Promise<unknown>) {

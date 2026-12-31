@@ -1425,11 +1425,12 @@ export async function setSlotActive(id: string, active: boolean): Promise<Slot |
   return doc ? serializeSlot(doc) : null;
 }
 
-export async function deleteSlot(id: string): Promise<boolean> {
+/** The slot that was removed, or null when it is gone already or booked. */
+export async function deleteSlot(id: string): Promise<Slot | null> {
   const { slots } = await collections();
-  if (!ObjectId.isValid(id)) return false;
+  if (!ObjectId.isValid(id)) return null;
   const doc = await slots.findOneAndDelete({ _id: new ObjectId(id), booked: 0 });
-  if (!doc) return false;
+  if (!doc) return null;
   // Taken out of the week plan too, so the next save doesn't bring it back.
   if (doc.providerId && doc.officeId) {
     await syncWeekPlans(
@@ -1437,7 +1438,7 @@ export async function deleteSlot(id: string): Promise<boolean> {
       "remove",
     );
   }
-  return true;
+  return serializeSlot(doc);
 }
 
 /* ------------------------------------------------- week-by-week schedule -- */
