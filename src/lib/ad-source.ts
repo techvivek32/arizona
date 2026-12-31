@@ -19,6 +19,15 @@ export const SOURCE_DAYS = 30;
 /** `ad`: which ad in the campaign (utm_content, the ad's name in Meta). */
 export type AdSource = { channel: string; campaign?: string; ad?: string };
 
+/**
+ * What the ad promised, from its name (utm_content): "New Patients - EN" and
+ * "New Patients - ES" welcome new patients; every other ad so far offers the
+ * free pregnancy test. /book opens on the same words and visit reason.
+ */
+export type AdOffer = "new-patients" | "pregnancy-test";
+export const adOffer = (ad: string | null | undefined): AdOffer =>
+  /^new patients\b/i.test((ad ?? "").trim()) ? "new-patients" : "pregnancy-test";
+
 /** "Meta ad", "Google ad", or "Newsletter link" for any other tagged link — for staff screens. */
 export function adSourceLabel(source: AdSource): string {
   if (source.channel === "meta") return "Meta ad";

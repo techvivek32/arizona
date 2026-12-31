@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { adSourceFromCookies, adSourceLabel, readAdSource } from "@/lib/ad-source";
+import { adOffer, adSourceFromCookies, adSourceLabel, readAdSource } from "@/lib/ad-source";
 
 describe("ad source on bookings", () => {
   it("reads the channel and campaign the proxy parked", () => {
@@ -50,5 +50,10 @@ describe("ad source on bookings", () => {
     assert.equal(adSourceFromCookies(`awsp_fbclid=fb.1.${Date.now() - 40 * 86_400_000}.abc`), null);
     assert.equal(adSourceFromCookies("awsp_consent2=granted"), null);
     assert.equal(adSourceFromCookies(null), null);
+  });
+
+  it("knows what each ad promised from its name", () => {
+    for (const ad of ["New Patients - EN", "New Patients - ES", " new patients "]) assert.equal(adOffer(ad), "new-patients", ad);
+    for (const ad of ["Free Pregnancy Test - EN", "Pregnancy Care - EN", "Video - Free Pregnancy Test - EN", "", undefined, null]) assert.equal(adOffer(ad), "pregnancy-test", String(ad));
   });
 });

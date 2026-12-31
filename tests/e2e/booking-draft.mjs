@@ -102,6 +102,33 @@ export async function run({ call, check, base, db, mailDir, admin }) {
     await open("/book?utm_source=meta");
     check("a visitor from the Meta ad sees the free pregnancy test offer", await js(`document.body.innerText.includes("Free pregnancy test")`));
 
+    // The "New Patients" ads: their own words, the ordinary visit reason, and
+    // Spanish straight away from the Spanish one. Not counted, so the totals
+    // checked at the end stay this visitor's own.
+    const stepsBefore = await js(`localStorage.getItem("awsp_ad_steps")`);
+    await send("Network.setBlockedURLs", { urls: ["*facebook*", "*fbcdn*", "*/api/ad-visits*"] });
+    await send("Network.clearBrowserCookies");
+    await open("/book?lang=es&utm_source=meta&utm_campaign=E2E&utm_content=New%20Patients%20-%20ES");
+    check("the Spanish new-patients ad opens the page in Spanish", await js(`document.body.innerText.includes("Aceptamos pacientes nuevas") && !/pregnancy test|prueba de embarazo gratis/i.test(document.body.innerText)`));
+    await click("English");
+    check("…and English can still be picked", await until(`document.body.innerText.includes("New patients welcome")`));
+    await reload();
+    check("…and stays picked on a reload of the same link", await js(`document.body.innerText.includes("New patients welcome")`));
+    await open("/book");
+    check("coming back later still shows that ad's words", await js(`document.body.innerText.includes("New patients welcome")`));
+    await js(`document.querySelector('[data-quick-times] button')?.click()`);
+    await until(`!!document.querySelector('#visit-reason')`);
+    const usual = await js(`(() => { const e = document.querySelector("#visit-reason"); return e?.value || e?.innerText || ""; })()`);
+    check("…and the form starts on the ordinary visit reason", usual !== "" && !/pregnan/i.test(usual), usual);
+    await js(`(() => {
+      Object.keys(localStorage).filter((k) => k.startsWith("awsp_")).forEach((k) => localStorage.removeItem(k));
+      const steps = ${JSON.stringify(stepsBefore)};
+      if (steps) localStorage.setItem("awsp_ad_steps", steps);
+    })()`);
+    await send("Network.setBlockedURLs", { urls: ["*facebook*", "*fbcdn*"] });
+    await send("Network.clearBrowserCookies");
+    await open("/book?utm_source=meta");
+
     // Phones from the ad: open times on the first screen, one tap from the form.
     await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 640, deviceScaleFactor: 1, mobile: true });
     const quick = `[...document.querySelectorAll('[data-quick-times] button')]`;

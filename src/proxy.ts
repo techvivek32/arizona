@@ -15,6 +15,9 @@ const NINETY_DAYS = 60 * 60 * 24 * 90;
 /** Same name and lifetime as SOURCE_COOKIE / SOURCE_DAYS in src/lib/ad-source.ts. */
 const SOURCE_COOKIE = "awsp_src";
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
+/** Same name and lifetime as LANG_COOKIE in src/lib/i18n.ts and its toggle. */
+const LANG_COOKIE = "awsp_lang";
+const ONE_YEAR = 60 * 60 * 24 * 365;
 
 /**
  * Content-Security-Policy with a fresh nonce per page view. Only scripts that
@@ -66,7 +69,18 @@ export function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
+
+  // A Spanish ad links to /book?lang=es, so the page opens in Spanish. Only
+  // until the visitor picks a language themselves: their choice always wins.
+  const wanted = request.nextUrl.searchParams.get("lang");
+  const lang = (wanted === "es" || wanted === "en") && !request.cookies.has(LANG_COOKIE) ? wanted : null;
+  if (lang) {
+    const sent = request.headers.get("cookie");
+    requestHeaders.set("cookie", `${sent ? `${sent}; ` : ""}${LANG_COOKIE}=${lang}`);
+  }
+
   const response = NextResponse.next({ request: { headers: requestHeaders } });
+  if (lang) response.cookies.set(LANG_COOKIE, lang, { maxAge: ONE_YEAR, sameSite: "lax", path: "/", httpOnly: false });
   response.headers.set("Content-Security-Policy", csp);
 
   // An ad click arrives with ?fbclid=... exactly once. Park it in a first-party

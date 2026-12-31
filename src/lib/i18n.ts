@@ -28,6 +28,7 @@ const en = {
   bookSubtitle: "Pick a time — no account needed to look.",
   // /book, for visitors from the free-pregnancy-test ads on Facebook / Instagram
   metaOfferTitle: "Free pregnancy test",
+  metaNewPatientsTitle: "New patients welcome",
   metaOfferBody: "AHCCCS and most insurance accepted.",
   metaOfferCall: (phone: string) => `Prefer to call? ${phone} · Mon–Fri 8–5`,
   backHome: "Home",
@@ -408,6 +409,7 @@ const es: Dict = {
   bookTitle: "Reserve una cita",
   bookSubtitle: "Elija un horario — no necesita una cuenta para ver.",
   metaOfferTitle: "Prueba de embarazo gratis",
+  metaNewPatientsTitle: "Aceptamos pacientes nuevas",
   metaOfferBody: "Aceptamos AHCCCS y la mayoría de los seguros.",
   metaOfferCall: (phone) => `¿Prefiere llamar? ${phone} · lun–vie 8–5`,
   backHome: "Inicio",

@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import MetaOfferBanner from "@/components/MetaOfferBanner";
 import AdVisit from "@/components/analytics/AdVisit";
-import { adSourceFromCookies, cleanChannel, SOURCE_COOKIE } from "@/lib/ad-source";
+import { adOffer, adSourceFromCookies, cleanChannel, SOURCE_COOKIE } from "@/lib/ad-source";
 import ProfilePanel from "@/components/ProfilePanel";
 import ProviderSlots from "@/components/ProviderSlots";
 import { BookingProvider, type Reschedule } from "@/components/booking-context";
@@ -86,7 +86,7 @@ export default async function BookPage({
   const session = reschedule ? null : await getUserSession().catch(() => null);
   const upcoming = session ? await nextUpcomingBooking(session.email).catch(() => null) : null;
 
-  // Came from our Facebook / Instagram ad ("Free pregnancy test"): this click
+  // Came from one of our Facebook / Instagram ads: this click
   // (utm_source / fbclid on the link) or an earlier one (the proxy's cookies).
   const jar = await cookies();
   const adCookies = [SOURCE_COOKIE, "awsp_fbclid"]
@@ -96,14 +96,17 @@ export default async function BookPage({
     })
     .filter(Boolean)
     .join("; ");
-  const fromMeta =
-    !reschedule &&
-    (cleanChannel(first("utm_source")) === "meta" ||
-      Boolean(first("fbclid")) ||
-      adSourceFromCookies(adCookies)?.channel === "meta");
+  const parked = adSourceFromCookies(adCookies);
+  const taggedMeta = cleanChannel(first("utm_source")) === "meta";
+  const fromMeta = !reschedule && (taggedMeta || Boolean(first("fbclid")) || parked?.channel === "meta");
+  // The page repeats what that ad said, and starts on the visit it was about.
+  const offer = adOffer(taggedMeta ? first("utm_content") : parked?.ad);
 
   const lists: Record<string, readonly string[]> = providerReasons;
-  const adReason = pregnancyReason(getBookableProviders().map((item) => lists[item.id] ?? []));
+  const adReason =
+    offer === "pregnancy-test"
+      ? pregnancyReason(getBookableProviders().map((item) => lists[item.id] ?? []))
+      : undefined;
 
   // Ad visitors get the next open times in the page itself, before any script
   // has loaded. /book?time=… is one of them tapped that early.
@@ -131,7 +134,7 @@ export default async function BookPage({
         initialOfficeId={isOfficeId(office) ? office : "any"}
         initialProviderId={isProviderId(provider) ? provider : "any"}
         initialReschedule={reschedule}
-        // The ad offers a free pregnancy test: start on that reason (still changeable).
+        // From a free pregnancy test ad: start on that reason (still changeable).
         initialReason={fromMeta ? adReason : undefined}
         initialTime={initialTime}
       >
@@ -166,7 +169,7 @@ export default async function BookPage({
               />
             )}
             {fromMeta && <AdVisit />}
-            {fromMeta && !upcoming && <MetaOfferBanner lang={lang} className="mt-5 max-sm:mt-4" />}
+            {fromMeta && !upcoming && <MetaOfferBanner lang={lang} offer={offer} className="mt-5 max-sm:mt-4" />}
 
             {/* Ad visitors on phones: just the name on one line, so the next open
                 times (ProviderSlots) come right under the offer. */}
