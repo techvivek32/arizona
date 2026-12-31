@@ -1,0 +1,12 @@
+{
+  "keys": [
+    {
+      "kty": "RSA",
+      "e": "AQAB",
+      "use": "sig",
+      "kid": "awsecw-sandbox-fhirtest",
+      "alg": "RS384",
+      "n": "wNx7_5Lq7mlHj0uyvPtQwv8Ypz71sNN6R5xv__uYsVFs33gIiC3hU7e6w16eEtcXhD1JhwITqhXTLvCJ-uV9O54C7Gpuotge1CTrL6F2aFS9JFBkVWCXwUisl7D1K_93FpZKxCYEm6EXDMdCTwhGlDOP_yjFLwduJdKAChh7NH4sNleiHnM561XZa72wuZxixziL-iSavxY-MO-xOYnykQgMiS1qtcb01DuxQooX2WjMO_EdtEAH2FxUsqDQGRQk7R0unpNMhuZlPZ7TRNJitAgwNQaUznnt945TXvj4ORZl_cqhRDVdcAADR2f1rmkUxawAYJOCqjrsa-bKX7GWrQ"
+    }
+  ]
+}
