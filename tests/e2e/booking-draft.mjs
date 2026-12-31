@@ -135,6 +135,8 @@ export async function run({ call, check, base, db, mailDir, admin }) {
     check("ad visitors on a phone get the next open times first", await until(`${quick}.length > 0`));
     const fits = await js(`(() => { const r = ${quick}[0].getBoundingClientRect(); return r.height > 0 && r.bottom < innerHeight - 150 ? "" : JSON.stringify(r); })()`);
     check("…on the first screen, clear of the cookie notice", fits === "", fits);
+    const cards = await js(`JSON.stringify(${quick}.map((b) => ({ name: b.querySelector("[data-who]")?.innerText ?? "", cut: (() => { const e = b.querySelector("[data-who]"); return !e || e.scrollWidth > e.clientWidth; })(), face: !!b.querySelector("img, .rounded-full"), label: b.getAttribute("aria-label") })))`);
+    check("…each with who it is with: face and full short name", JSON.parse(cards).every((c) => c.name && !c.cut && c.face && c.label.includes(c.name)), cards);
     check("the cookie notice waits while an ad visitor is on the first screen", !(await js(`!!document.querySelector('[aria-label="Cookie notice"]')`)));
     await js(`window.scrollTo({ top: innerHeight, behavior: "instant" })`);
     check("…and asks once they scroll down", await until(`!!document.querySelector('[aria-label="Cookie notice"]')`));

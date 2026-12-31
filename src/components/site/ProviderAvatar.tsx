@@ -4,6 +4,8 @@ import type { Provider } from "@/lib/providers";
 
 const SIZES = {
   xs: { box: "h-9 w-9 text-[0.8rem]", px: 36 },
+  // /book's first open times on phones: a thinner ring on the coloured button.
+  quick: { box: "h-10 w-10 text-[0.85rem] ring-2", px: 40 },
   sm: { box: "h-14 w-14 text-[1.15rem]", px: 56 },
   md: { box: "h-24 w-24 text-[2rem]", px: 96 },
   // /book provider cards: md, but smaller on phones so the times sit higher.
@@ -35,7 +37,7 @@ export default function ProviderAvatar({
 
   return (
     <span
-      className={`relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-linear-to-br ${provider.avatar} font-display text-white ring-4 ring-white ${box}`}
+      className={`relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-linear-to-br ${provider.avatar} font-display text-white ring-white ${size === "quick" ? "" : "ring-4"} ${box}`}
     >
       {photo ? (
         <Image

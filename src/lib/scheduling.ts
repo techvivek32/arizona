@@ -39,6 +39,19 @@ export function shortProviderName(id: string | null | undefined): string {
   return providerById(id)?.name.split(",")[0] ?? "Any provider";
 }
 
+/**
+ * For small spaces: "Dr. Hetalkumar Shah, MD" -> "Dr. Shah";
+ * 'Nicola "Nikki" Torres, NP' -> "Nikki Torres"; "Julie Denton, NP" -> "Julie Denton".
+ */
+export function briefName(name: string): string {
+  const plain = name.split(",")[0].trim();
+  const parts = plain.split(/\s+/);
+  const last = parts[parts.length - 1];
+  if (/^dr\.?\s/i.test(plain)) return `Dr. ${last}`;
+  const first = plain.match(/["“(]([^"”)]+)["”)]/)?.[1] ?? parts[0];
+  return parts.length > 1 ? `${first} ${last}` : plain;
+}
+
 /* ------------------------------------------------------------- time -- */
 
 /**

@@ -5,9 +5,10 @@ import { addDays, type DayAvailability, type DaySlot } from "@/lib/availability"
 import { monthDay, shortDate, weekdayShort, type Lang } from "@/lib/i18n";
 import { nextOpenTimes, type QuickTime } from "@/lib/quick-times";
 import {
+  briefName,
   hoursEmpty,
   officeById,
-  shortProviderName,
+  providerById,
   type OfficeHours,
   type OfficeId,
   type ProviderId,
@@ -143,8 +144,8 @@ export default function ProviderSlots({
 }
 
 /**
- * Phones only: the first open time on each of the next three open days, one
- * tap from the form (see src/lib/quick-times.ts). The server puts them in the
+ * Phones only: the first open time on each of the next three open days, with
+ * who it is with, one tap from the form (see src/lib/quick-times.ts). The server puts them in the
  * page, so they show before any script has loaded, and a tap that early still
  * works: the button then submits the form and /book?time=… opens on that time.
  * The full lists follow below.
@@ -163,9 +164,10 @@ function QuickTimes({ days, first }: { days: DayAvailability[] | null; first: Qu
       <p className="text-[16px] font-bold leading-tight">{tr.quickTimesTitle}</p>
       <form action="/book" className="mt-2 grid grid-cols-3 gap-2">
         {next === null
-          ? [0, 1, 2].map((n) => <span key={n} className="block h-[78px] animate-pulse rounded-lg bg-cream-deep" />)
+          ? [0, 1, 2].map((n) => <span key={n} className="block h-[136px] animate-pulse rounded-lg bg-cream-deep" />)
           : next.map(({ iso, slot }) => {
-              const who = slot.providerId ? shortProviderName(slot.providerId) : "";
+              const provider = providerById(slot.providerId);
+              const who = provider ? briefName(provider.name) : "";
               const area = officeById(slot.officeId)?.area ?? "";
               return (
                 <button
@@ -179,11 +181,15 @@ function QuickTimes({ days, first }: { days: DayAvailability[] | null; first: Qu
                     openBooking(iso, { iso, slot });
                   }}
                   aria-label={[shortDate(iso, lang), slot.time, who, area].filter(Boolean).join(", ")}
-                  className="focus-ring min-h-[78px] rounded-lg bg-teal px-1.5 py-2 text-center text-white transition active:opacity-80"
+                  className="focus-ring flex min-h-[136px] flex-col items-center rounded-lg bg-teal px-1 pb-2 pt-2.5 text-center text-white transition active:opacity-80"
                 >
+                  {provider && <ProviderAvatar provider={provider} size="quick" />}
+                  {who && (
+                    <span data-who className="mb-1 mt-1.5 block w-full truncate text-[13px] font-semibold leading-tight">{who}</span>
+                  )}
                   <span className="block text-[13px] leading-tight">{shortDate(iso, lang)}</span>
                   <span className="mt-0.5 block text-[16px] font-bold leading-tight">{slot.time.toUpperCase()}</span>
-                  <span className="mt-0.5 block truncate text-[12px] leading-tight">{area}</span>
+                  <span className="mt-0.5 block w-full truncate text-[12px] leading-tight">{area}</span>
                 </button>
               );
             })}

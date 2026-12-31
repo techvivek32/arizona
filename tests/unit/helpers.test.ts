@@ -20,6 +20,7 @@ import { insurancePayers } from "@/lib/insurance";
 import { ALL_VISIT_REASONS, carriers, cleanInsurance, insuranceLabel, plansFor, reasonFor, zocdocReasons } from "@/lib/practice";
 import { ctaFor, DEFAULT_PROVIDERS, initialsOf, startLabel, zocdocAgeDays } from "@/lib/providers";
 import {
+  briefName,
   cleanSchedule,
   DEFAULT_WEEKLY_SCHEDULE,
   hoursFromSchedule,
@@ -126,6 +127,14 @@ describe("visit reasons", () => {
 });
 
 describe("providers", () => {
+  it("shortens a name for the first open times, without losing who it is", () => {
+    assert.equal(briefName("Dr. Hetalkumar Shah, MD"), "Dr. Shah");
+    assert.equal(briefName("Dr. Shah"), "Dr. Shah");
+    assert.equal(briefName("Julie Denton, NP"), "Julie Denton");
+    assert.equal(briefName('Nicola "Nikki" Torres, WHNP'), "Nikki Torres");
+    assert.equal(briefName("Ana Maria de la Cruz, NP"), "Ana Cruz");
+    assert.equal(briefName("Cher"), "Cher");
+  });
   it("lists Nikki first and Kylee last, with Nikki and Julie shown larger", () => {
     assert.deepEqual(DEFAULT_PROVIDERS.map((provider) => provider.id), ["torres", "denton", "shah", "erickson", "cook", "tate"]);
     assert.deepEqual(DEFAULT_PROVIDERS.filter((provider) => provider.featured).map((provider) => provider.id), ["torres", "denton"]);
