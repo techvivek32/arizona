@@ -5,7 +5,7 @@ import { cleanPhone, DEFAULT_PHONE_COUNTRY } from "@/lib/phone";
 import PhoneInput from "./PhoneInput";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ProviderAvatar from "@/components/site/ProviderAvatar";
 import type { DayAvailability, DaySlot } from "@/lib/availability";
 import { dateBadge, longDate, reasonLabel, shortDate } from "@/lib/i18n";
@@ -52,6 +52,7 @@ import {
   type DraftForm,
 } from "@/lib/booking-draft";
 import { countAdStep } from "@/lib/ad-steps";
+import { forgetHold, holdId, keepHold, letGo } from "@/lib/slot-hold";
 
 /** Three calendar weeks, Monday to Sunday, starting with this one. */
 const WINDOW = 21;
@@ -130,6 +131,10 @@ export default function BookingFlowModal({
   const [result, setResult] = useState<Result | null>(null);
   /** After a reschedule: did the old appointment get cancelled? */
   const [moved, setMoved] = useState<{ label: string; ok: boolean } | null>(null);
+  /** Until when the picked time is kept for this patient (this device's clock); null when it isn't. */
+  const [heldUntil, setHeldUntil] = useState<number | null>(null);
+  /** The time they picked went to someone else: say so above the open times. */
+  const [slotGone, setSlotGone] = useState(false);
   // Each step starts at the top, not where the previous one was scrolled to.
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -158,7 +163,10 @@ export default function BookingFlowModal({
   // Closed on purpose: don't pop the form open again on the next visit. What
   // they typed in "about you" stays, ready for whichever time they pick next.
   const close = () => {
-    if (step !== "done" && !reschedule) saveDraft({ picked: undefined, step: undefined });
+    if (step !== "done") {
+      if (!reschedule) saveDraft({ picked: undefined, step: undefined });
+      letGo();
+    }
     onClose();
   };
   const closeRef = useRef(close);
@@ -173,6 +181,37 @@ export default function BookingFlowModal({
     document.addEventListener("keydown", onEsc);
     return () => document.removeEventListener("keydown", onEsc);
   }, []);
+
+  const backToTimes = useCallback(() => {
+    setReloadKey((key) => key + 1);
+    setPicked(null);
+    setSlotGone(true);
+    setStep("details");
+  }, []);
+
+  // Keep the picked time for this patient while they fill in the form — also
+  // after a page reload. Before the times below load, so that request already
+  // says whose hold it is.
+  useEffect(() => {
+    if (!picked) return;
+    let cancelled = false;
+    keepHold(picked.slotId).then((hold) => {
+      if (cancelled) return;
+      if (hold.state === "taken") backToTimes();
+      else setHeldUntil(hold.state === "held" ? hold.until : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [picked, backToTimes]);
+
+  /** Another 10 minutes, e.g. to fetch the email code. False when the time is gone. */
+  async function renewHold(): Promise<boolean> {
+    if (!picked) return true;
+    const hold = await keepHold(picked.slotId);
+    if (hold.state === "held") setHeldUntil(hold.until);
+    return hold.state !== "taken";
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -204,6 +243,7 @@ export default function BookingFlowModal({
   async function finishBooking(next: Result) {
     // Booked: nothing of the form stays on this device.
     clearDraft();
+    forgetHold();
     bumpVersion();
     setResult(next);
     if (reschedule) {
@@ -217,6 +257,8 @@ export default function BookingFlowModal({
 
   function chooseTime(iso: string, slot: DaySlot) {
     setDayIso(iso);
+    setSlotGone(false);
+    setHeldUntil(null);
     setPicked({
       iso,
       slotId: slot.id,
@@ -261,8 +303,16 @@ export default function BookingFlowModal({
         </div>
 
         <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-4">
+          {(step === "visit" || step === "about") && heldUntil !== null && (
+            <HoldNotice key={heldUntil} until={heldUntil} />
+          )}
           {step === "details" && (
             <>
+              {slotGone && (
+                <p role="alert" className="mb-4 rounded-lg bg-wine-soft px-3 py-2 text-[15px] text-wine-deep">
+                  {tr.slotGone}
+                </p>
+              )}
               <ProviderHeader />
               <OfficePicker />
 
@@ -300,11 +350,8 @@ export default function BookingFlowModal({
               insurance={insurance}
               onBack={() => setStep("visit")}
               onBooked={finishBooking}
-              onSlotGone={() => {
-                setReloadKey((key) => key + 1);
-                setPicked(null);
-                setStep("details");
-              }}
+              onRenewHold={renewHold}
+              onSlotGone={backToTimes}
             />
           )}
 
@@ -322,6 +369,28 @@ export default function BookingFlowModal({
         </div>
       </div>
     </div>
+  );
+}
+
+const minutesUntil = (time: number) => Math.max(0, Math.ceil((time - Date.now()) / 60_000));
+
+/** "This time is held for you for 10 minutes", counting down. */
+function HoldNotice({ until }: { until: number }) {
+  const { tr } = useLang();
+  const [left, setLeft] = useState(() => minutesUntil(until));
+  useEffect(() => {
+    const timer = window.setInterval(() => setLeft(minutesUntil(until)), 5_000);
+    return () => window.clearInterval(timer);
+  }, [until]);
+  return (
+    <p
+      data-hold={left > 0 ? "on" : "ended"}
+      className={`mb-4 rounded-lg px-3.5 py-2.5 text-[15px] ${
+        left > 0 ? "bg-teal-soft text-teal" : "bg-cream-deep text-ink-soft"
+      }`}
+    >
+      {left > 0 ? tr.timeHeld(left) : tr.holdEnded}
+    </p>
   );
 }
 
@@ -823,6 +892,7 @@ function AboutYouStep({
   insurance,
   onBack,
   onBooked,
+  onRenewHold,
   onSlotGone,
 }: {
   picked: Picked;
@@ -831,6 +901,8 @@ function AboutYouStep({
   insurance: { carrier: string; plan: string } | null;
   onBack: () => void;
   onBooked: (result: Result) => void;
+  /** Keeps the time while they fetch the email code. False when it is gone. */
+  onRenewHold: () => Promise<boolean>;
   onSlotGone: () => void;
 }) {
   const { user } = useSession();
@@ -972,6 +1044,12 @@ function AboutYouStep({
     setError("");
     setNotice("");
     try {
+      // No code for a time that has gone meanwhile.
+      if (!(await onRenewHold())) {
+        setError(tr.slotTaken);
+        setTimeout(onSlotGone, 1500);
+        return;
+      }
       const response = await fetch("/api/auth/otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1009,6 +1087,7 @@ function AboutYouStep({
       "data",
       JSON.stringify({
         slotId: picked.slotId,
+        hold: holdId(),
         reason,
         reasonNote: reasonNote.trim(),
         patientType,

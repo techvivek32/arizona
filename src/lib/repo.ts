@@ -55,6 +55,7 @@ import {
   type ProviderId,
   type ScheduleRow,
 } from "./scheduling";
+import { HOLD_MINUTES } from "./slot-hold";
 import { bookingIdFromToken, manageLinkExpired } from "./booking-links";
 import { ALL_VISIT_REASONS, defaultVisitReason, visitReasons, zocdocReasons, type InsuranceChoice } from "./practice";
 import {
@@ -2077,10 +2078,65 @@ export async function providersForReason(reason: string | null | undefined): Pro
 
 /* --------------------------------------------------------- availability -- */
 
+/**
+ * A seat is left for this person: booked seats plus the ones other people are
+ * holding right now stay under the capacity. A hold that has run out counts
+ * for nothing, so an abandoned form frees its time without any clean-up.
+ */
+function seatOpenFor(holder: string | null, now = new Date()) {
+  return { $lt: [{ $add: ["$booked", { $size: othersHolds(holder, now) }] }, "$capacity"] };
+}
+
+function othersHolds(holder: string | null, now: Date) {
+  return {
+    $filter: {
+      input: { $ifNull: ["$holds", []] },
+      as: "hold",
+      cond: { $and: [{ $gt: ["$$hold.until", now] }, { $ne: ["$$hold.by", holder ?? ""] }] },
+    },
+  };
+}
+
+/**
+ * Holds a time for HOLD_MINUTES while a patient fills in the form, and lets
+ * go of any other they held: one time per person. One atomic update, so two
+ * people tapping the last seat together can't both get it. False when the
+ * time is gone. Staff aren't stopped by a hold (see createBooking).
+ */
+export async function holdSlot(slotId: string, holder: string): Promise<boolean> {
+  const { slots } = await collections();
+  const _id = new ObjectId(slotId);
+  const now = new Date();
+  const until = new Date(now.getTime() + HOLD_MINUTES * 60_000);
+  const slot = await slots.findOneAndUpdate(
+    { _id, active: true, date: { $gte: arizonaTodayIso() }, $expr: seatOpenFor(holder, now) },
+    [{ $set: { holds: { $concatArrays: [othersHolds(holder, now), [{ by: holder, until }]] } } }],
+    { returnDocument: "after" },
+  );
+  if (!slot) return false;
+  if (hasStarted(slot)) {
+    await releaseHolds(holder);
+    return false;
+  }
+  await releaseHolds(holder, _id);
+  return true;
+}
+
+/** Opens what this person was holding (but not `keep`). */
+export async function releaseHolds(holder: string, keep?: ObjectId): Promise<void> {
+  const { slots } = await collections();
+  await slots.updateMany(
+    { date: { $gte: arizonaTodayIso() }, "holds.by": holder, ...(keep ? { _id: { $ne: keep } } : {}) },
+    { $pull: { holds: { by: holder } } },
+  );
+}
+
+/** `holder`: this browser's hold id, so a patient still sees the time they hold. */
 export async function getAvailability(
   startIso: string,
   days: number,
   filter: SlotFilter = {},
+  holder: string | null = null,
 ): Promise<DayAvailability[]> {
   // Weeks in view that have no plan yet follow the fixed schedule.
   await fillWeeksFromMaster(addDays(startIso, days - 1)).catch((error) =>
@@ -2097,7 +2153,7 @@ export async function getAvailability(
     .find({
       date: { $gte: from, $lte: to },
       active: true,
-      $expr: { $lt: ["$booked", "$capacity"] },
+      $expr: seatOpenFor(holder),
       ...slotFilter(filter),
     })
     .sort({ date: 1, minutes: 1 })
@@ -2133,6 +2189,8 @@ export async function getAvailability(
 
 export type NewBooking = {
   slotId: string;
+  /** The hold this patient has on the time, if any (see holdSlot). */
+  holder?: string | null;
   userId?: string | null;
   lang?: "en" | "es";
   via?: "account" | "guest" | "staff";
@@ -2156,14 +2214,15 @@ export async function createBooking(input: NewBooking): Promise<Booking> {
   const { slots, bookings } = await collections();
 
   // Claim the seat first: the conditional update is the atomic guard against
-  // two people booking the last opening at the same moment.
+  // two people booking the last opening at the same moment. A patient can't
+  // take a time someone else is holding; the office can.
   const slot = await slots.findOneAndUpdate(
     {
       _id: new ObjectId(input.slotId),
       active: true,
-      $expr: { $lt: ["$booked", "$capacity"] },
+      $expr: input.via === "staff" ? { $lt: ["$booked", "$capacity"] } : seatOpenFor(input.holder ?? null),
     },
-    { $inc: { booked: 1 } },
+    { $inc: { booked: 1 }, ...(input.holder ? { $pull: { holds: { by: input.holder } } } : {}) },
     { returnDocument: "after" },
   );
 

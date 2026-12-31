@@ -122,10 +122,12 @@ export type SlotDoc = {
   active: boolean;
   /** Switched off by a holiday (Appointment slots → Holidays); switched back on when it is removed. */
   holidayClosed?: boolean;
+  /** Patients filling in the booking form for this time right now (repo.ts → holdSlot). */
+  holds?: { by: string; until: Date }[];
   createdAt: Date;
 };
 
-export type Slot = Omit<SlotDoc, "_id" | "createdAt" | "providerId" | "officeId"> & {
+export type Slot = Omit<SlotDoc, "_id" | "createdAt" | "providerId" | "officeId" | "holds"> & {
   id: string;
   providerId: string | null;
   officeId: string | null;
@@ -306,7 +308,8 @@ export function serializePlan(doc: PlanDoc): Plan {
 }
 
 export function serializeSlot(doc: SlotDoc): Slot {
-  const { _id, createdAt, providerId, officeId, ...rest } = doc;
+  const { _id, createdAt, providerId, officeId, holds, ...rest } = doc;
+  void holds;
   return {
     id: _id.toString(),
     providerId: providerId ?? null,

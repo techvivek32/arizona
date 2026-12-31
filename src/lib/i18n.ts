@@ -138,6 +138,9 @@ const en = {
   backToTimes: "Back to available times",
   backToDetails: "Back to visit details",
   slotTaken: "That time was just taken.",
+  slotGone: "That time is no longer open. Please pick another one.",
+  timeHeld: (minutes: number) => `This time is held for you for ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+  holdEnded: "The 10 minutes are up. You can still book this time if it is open.",
   saveFailed: "Could not save the booking",
   serverDown: "Could not reach the server. Please try again.",
 
@@ -516,6 +519,9 @@ const es: Dict = {
   backToTimes: "Volver a los horarios",
   backToDetails: "Volver a los detalles de la cita",
   slotTaken: "Ese horario se acaba de ocupar.",
+  slotGone: "Ese horario ya no está disponible. Elija otro, por favor.",
+  timeHeld: (minutes: number) => `Le guardamos este horario durante ${minutes} minuto${minutes === 1 ? "" : "s"}.`,
+  holdEnded: "Ya pasaron los 10 minutos. Aún puede reservar este horario si sigue disponible.",
   saveFailed: "No se pudo guardar la cita",
   serverDown: "No se pudo conectar con el servidor. Inténtelo de nuevo.",
 

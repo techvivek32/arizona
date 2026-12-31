@@ -63,6 +63,8 @@ export type BookingDraft = {
   form?: DraftForm;
   /** When a code was emailed to form.email — reopen on the code box while it's still good. */
   codeSentAt?: number | null;
+  /** The random id this browser holds its time under (src/lib/slot-hold.ts). */
+  holdId?: string;
 };
 
 function browserStore(): Store | null {

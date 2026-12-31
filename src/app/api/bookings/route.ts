@@ -18,6 +18,7 @@ import { clientIp, limited } from "@/lib/rate-limit";
 import { adSourceFromCookies } from "@/lib/ad-source";
 import { BadPhotoError, checkPhoto, copyPhoto, savePhoto } from "@/lib/intake-files";
 import { cleanAddress, readBookingBody, str } from "@/lib/booking-input";
+import { isHoldId } from "@/lib/slot-hold";
 import { MAX_REQUEST_BYTES } from "@/lib/upload-limits";
 import {
   BookingInPastError,
@@ -178,6 +179,7 @@ export async function POST(request: Request) {
   try {
     const booking = await createBooking({
       slotId,
+      holder: isHoldId(body.hold) ? body.hold : null,
       userId: session?.id ?? (await userIdByEmail(normalisedEmail)),
       lang: isLang(body.lang) ? body.lang : "en",
       via: session ? "account" : "guest",

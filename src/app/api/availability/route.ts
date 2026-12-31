@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getAvailability, loadProviders, providersForReason } from "@/lib/repo";
 import { getBookableProviders } from "@/lib/providers";
 import { arizonaTodayIso, isOfficeId, isProviderId } from "@/lib/scheduling";
+import { HOLD_HEADER, isHoldId } from "@/lib/slot-hold";
 
 export const dynamic = "force-dynamic";
 
@@ -25,11 +26,12 @@ export async function GET(request: Request) {
     // a reason narrows it further.
     const visible = getBookableProviders().map((provider) => provider.id);
     const forReason = await providersForReason(reason);
+    const hold = request.headers.get(HOLD_HEADER);
     const days_ = await getAvailability(start, days, {
       officeId: isOfficeId(officeId) ? officeId : null,
       providerId: isProviderId(providerId) ? providerId : null,
       allowedProviders: forReason ? forReason.filter((id) => visible.includes(id)) : visible,
-    });
+    }, isHoldId(hold) ? hold : null);
     return NextResponse.json({ days: days_ });
   } catch (error) {
     console.error("availability failed", safeError(error));

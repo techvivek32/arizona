@@ -7,6 +7,7 @@ import { defaultVisitReason } from "@/lib/practice";
 import type { DayAvailability, DaySlot, PatientType } from "@/lib/availability";
 import { loadDraft } from "@/lib/booking-draft";
 import type { OfficeId, ProviderId } from "@/lib/scheduling";
+import { HOLD_HEADER, holdId } from "@/lib/slot-hold";
 import InsuranceModal from "./InsuranceModal";
 import BookingFlowModal from "./BookingFlowModal";
 
@@ -82,8 +83,10 @@ export async function fetchAvailability(
   if (filters && filters.officeId !== "any") params.set("office", filters.officeId);
   if (filters && filters.providerId !== "any") params.set("provider", filters.providerId);
   if (filters?.reason) params.set("reason", filters.reason);
+  const hold = holdId();
   const response = await fetch(`/api/availability?${params}`, {
     cache: "no-store",
+    ...(hold ? { headers: { [HOLD_HEADER]: hold } } : {}),
   });
   if (!response.ok) throw new Error("Could not load availability");
   const data = (await response.json()) as { days: DayAvailability[] };

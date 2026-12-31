@@ -173,9 +173,19 @@ export async function run({ call, check, base, db, mailDir, admin }) {
 
     // Pick a time and fill in the visit details (the first button is a quick time).
     const slot = `[...document.querySelectorAll('[role="group"] button')].find((b) => /\\d:\\d\\d/.test(b.textContent) && !b.disabled)`;
+    // The visits above left the form open and wiped the device: forget what they still hold.
+    await db.collection("slots").updateMany({ holds: { $exists: true } }, { $unset: { holds: "" } });
     await until(`!!${slot}`);
     await js(`${slot}.click()`);
     check("a time opens the visit details", await until(`!!document.querySelector('#visit-reason-note')`));
+    // The time is kept for this patient while they fill in the form.
+    const running = () => db.collection("slots").find({ holds: { $elemMatch: { until: { $gt: new Date() } } } }).toArray();
+    const notice = `document.querySelector('[role=dialog] [data-hold="on"]')?.innerText ?? ""`;
+    check("the form says the time is held for 10 minutes", await until(`${notice}.includes("held for you for 10 minutes")`), await js(notice));
+    const [heldSlot, ...more] = await running();
+    check("…it is, and it is the only one this patient holds", Boolean(heldSlot) && more.length === 0, `${more.length + (heldSlot ? 1 : 0)}`);
+    const holdOf = async () => (await db.collection("slots").findOne({ _id: heldSlot._id })).holds?.[0];
+    const { by } = await holdOf();
     await type("#visit-reason-note", "Kept note");
     await js(`[...document.querySelectorAll('[role=dialog] button')].find((b) => /Insurance carrier and plan/.test(b.textContent))?.click()`);
     await until(`[...document.querySelectorAll('button')].some((b) => /Self Pay/i.test(b.textContent))`);
@@ -183,6 +193,7 @@ export async function run({ call, check, base, db, mailDir, admin }) {
     await sleep(400);
     await reload();
     check("reload on the visit details reopens them", await until(`document.querySelector('#visit-reason-note')?.value === "Kept note"`));
+    check("…and the time is still held by the same patient", await until(`${notice} !== ""`) && (await holdOf())?.by === by && (await running()).length === 1);
     check("the insurance answer is kept", await js(dialog("/Self Pay/i")));
     await click("Continue");
     await until(`!!document.querySelector('${D}[autocomplete="given-name"]')`);
@@ -229,10 +240,12 @@ export async function run({ call, check, base, db, mailDir, admin }) {
 
     // The code step, then a reload while "checking email".
     await fill();
+    await db.collection("slots").updateOne({ _id: heldSlot._id }, { $set: { "holds.0.until": new Date(Date.now() + 30_000) } });
     const asked = Date.now() - 1000;
     await click("Continue");
     const codeBox = `document.querySelector('[role=dialog] [autocomplete="one-time-code"]')`;
     check("Continue asks for the emailed code", await until(`!!${codeBox}`), await js(`document.querySelector('[role=dialog] [role=alert]')?.innerText ?? ""`));
+    check("asking for the code gives another 10 minutes", (await holdOf())?.until - Date.now() > 9 * 60_000);
     const { code } = await codeFor(mailDir, EMAIL, asked);
     await reload();
     check("reload on the code step reopens the code box", await until(`!!${codeBox}`));
@@ -246,6 +259,24 @@ export async function run({ call, check, base, db, mailDir, admin }) {
     await reload();
     await sleep(1500);
     check("the form does not reopen after booking", !(await js(`!!document.querySelector('[role=dialog]')`)));
+    check("nothing stays held after booking", (await running()).length === 0);
+
+    // Closing the form, and losing the time to someone else.
+    await until(`!!${slot}`);
+    await js(`${slot}.click()`);
+    await until(`${notice} !== ""`);
+    const wasHeld = (await running()).length;
+    await js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await sleep(700);
+    check("closing the form opens the time again", wasHeld === 1 && (await running()).length === 0);
+    await js(`${slot}.click()`);
+    await until(`${notice} !== ""`);
+    const [lost] = await running();
+    await db.collection("slots").updateOne({ _id: lost._id }, { $set: { holds: [{ by: "f".repeat(32), until: new Date(Date.now() + 600_000) }] } });
+    await reload();
+    check("a time lost meanwhile: back to the open times, saying so", await until(dialog("/no longer open. Please pick another/")));
+    await db.collection("slots").updateOne({ _id: lost._id }, { $set: { holds: [] } });
+    await js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
     const counted = await db.collection("ad_visits").find().toArray();
     const sum = (step) => counted.reduce((total, row) => total + (row[step] ?? 0), 0);
     check("the ad visitor counts once at each step, however often the page reloads",
