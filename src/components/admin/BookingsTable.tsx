@@ -72,9 +72,13 @@ export default function BookingsTable({ initial }: { initial: Booking[] }) {
   }
 
   async function remove(id: string) {
+    const booking = bookings.find((item) => item.id === id);
+    const toCome = booking?.status === "confirmed" && booking.date >= arizonaTodayIso();
     if (
       !window.confirm(
-        "Delete this booking? Its time becomes free for others and it moves to Admin → Archive, where you can restore it or delete it permanently. The dashboard still counts it.",
+        toCome
+          ? "Move this booking to the Archive? The visit stays on: its time stays booked and the patient still gets reminders. If the patient isn't coming, press Cancel instead."
+          : "Delete this booking? It moves to Admin → Archive, where you can restore it or delete it permanently. The dashboard still counts it.",
       )
     ) {
       return;

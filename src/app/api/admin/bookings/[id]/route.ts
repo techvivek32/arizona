@@ -47,14 +47,17 @@ export const PATCH = teamRoute(async (request, ctx: Ctx) => {
   return NextResponse.json({ booking });
 });
 
-/** "Delete" moves the booking to Admin → Archive; it is erased only from there. */
+/**
+ * "Delete" moves the booking to Admin → Archive; it is erased only from there.
+ * A visit still to come keeps its time — cancelling is what frees it.
+ */
 export const DELETE = adminRoute(async (_request, ctx: Ctx) => {
   const { id } = await ctx.params;
   const admin = await requireAdmin();
   const before = await getBookingById(id);
-  const ok = await archiveBooking(id, admin.name || admin.email);
-  if (!ok) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+  const done = await archiveBooking(id, admin.name || admin.email);
+  if (!done) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
   await audit(admin, "booking.archive", { type: "booking", id });
-  if (before) after(() => notifyOffice({ kind: "archived" }, before));
-  return NextResponse.json({ ok: true, archived: true });
+  if (before) after(() => notifyOffice({ kind: "archived", kept: done.kept }, before));
+  return NextResponse.json({ ok: true, archived: true, kept: done.kept });
 });

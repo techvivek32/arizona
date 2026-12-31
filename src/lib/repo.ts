@@ -734,8 +734,8 @@ export async function getUserDetail(
   // An archived patient's page shows the bookings archived with them. For
   // anyone else, visits the office has archived are listed (and counted) too.
   const [bookings, archivedBookings] = await Promise.all([
-    listUserBookings(id, doc.email, Boolean(doc.archivedAt)),
-    doc.archivedAt ? [] : listUserBookings(id, doc.email, true),
+    listUserBookings(id, doc.email, doc.archivedAt ? "archived" : "office"),
+    doc.archivedAt ? [] : listUserBookings(id, doc.email, "archived"),
   ]);
   const every = [...bookings, ...archivedBookings];
   const todayIso = arizonaTodayIso();
@@ -839,12 +839,19 @@ export async function getUserById(id: string): Promise<User | null> {
 }
 
 /**
- * Bookings in use: not in Admin → Archive and not deleted for good. Every
- * list, the patient's own pages, reminders and changes go through this; the
- * dashboard deliberately does not, so its booking counts never move when a
- * booking is deleted. (Deleting does free the seat, as it always has.)
+ * Bookings in the office's lists: not in Admin → Archive and not deleted for
+ * good. The dashboard deliberately does not use this, so its booking counts
+ * never move when a booking is archived.
  */
 const LIVE_BOOKING: Filter<BookingDoc> = { archivedAt: null, purgedAt: null };
+
+/**
+ * Visits that are still on for the patient: the ones above, plus those the
+ * office archived before the visit (keptVisit). The patient's own pages and
+ * link, reminders, the one-visit-at-a-time rule and who holds a time go
+ * through this. ($nor, so it can be spread next to another $or.)
+ */
+const ACTIVE_VISIT: Filter<BookingDoc> = { purgedAt: null, $nor: [{ archivedAt: { $ne: null }, keptVisit: { $ne: true } }] };
 
 /**
  * Gives one seat back. Every caller first wins an atomic update that proves
@@ -861,17 +868,20 @@ const ARCHIVED_BOOKING: Filter<BookingDoc> = { archivedAt: { $ne: null }, purged
 async function linkGuestBookings(userId: ObjectId, email: string): Promise<void> {
   const { bookings } = await collections();
   await bookings.updateMany(
-    { ...LIVE_BOOKING, "patient.email": email, $or: [{ userId: null }, { userId: { $exists: false } }] },
+    { ...ACTIVE_VISIT, "patient.email": email, $or: [{ userId: null }, { userId: { $exists: false } }] },
     { $set: { userId } },
   );
 }
 
-/** A patient's bookings; `archived` lists the ones archived instead (Admin → Archive). */
-export async function listUserBookings(userId: string, email: string, archived = false): Promise<Booking[]> {
+/**
+ * A patient's bookings. The office sees the ones in its lists, or (`archived`)
+ * the ones in Admin → Archive; the patient sees every visit that is still on.
+ */
+export async function listUserBookings(userId: string, email: string, view: "patient" | "office" | "archived" = "patient"): Promise<Booking[]> {
   const { bookings } = await collections();
   const docs = await bookings
     .find({
-      $and: [{ $or: [{ userId: new ObjectId(userId) }, { "patient.email": email }] }, archived ? ARCHIVED_BOOKING : LIVE_BOOKING],
+      $and: [{ $or: [{ userId: new ObjectId(userId) }, { "patient.email": email }] }, view === "archived" ? ARCHIVED_BOOKING : view === "office" ? LIVE_BOOKING : ACTIVE_VISIT],
     })
     .sort({ date: -1, time: -1 })
     .limit(200)
@@ -907,7 +917,7 @@ export async function cancelUserBooking(
 
   const doc = await bookings.findOne({
     _id: new ObjectId(bookingId),
-    ...LIVE_BOOKING,
+    ...ACTIVE_VISIT,
     $or: [{ userId: new ObjectId(userId) }, { "patient.email": email }],
   });
   if (!doc) return null;
@@ -920,7 +930,7 @@ export async function getUserBooking(bookingId: string, userId: string, email: s
   if (!ObjectId.isValid(bookingId)) return null;
   const doc = await bookings.findOne({
     _id: new ObjectId(bookingId),
-    ...LIVE_BOOKING,
+    ...ACTIVE_VISIT,
     $or: [{ userId: new ObjectId(userId) }, { "patient.email": email.trim().toLowerCase() }],
   });
   return doc ? serializeBooking(doc) : null;
@@ -952,7 +962,7 @@ export async function updatePatientDetails(
   if (!ObjectId.isValid(bookingId)) return null;
   const at = new Date().toISOString();
   const doc = await bookings.findOneAndUpdate(
-    { _id: new ObjectId(bookingId), status: "confirmed", ...LIVE_BOOKING },
+    { _id: new ObjectId(bookingId), status: "confirmed", ...ACTIVE_VISIT },
     {
       $set: {
         "patient.firstName": edit.firstName,
@@ -976,7 +986,7 @@ export async function updatePatientDetails(
 export async function cancelBookingById(bookingId: string): Promise<CancelResult | null> {
   const { bookings } = await collections();
   if (!ObjectId.isValid(bookingId)) return null;
-  const doc = await bookings.findOne({ _id: new ObjectId(bookingId), ...LIVE_BOOKING });
+  const doc = await bookings.findOne({ _id: new ObjectId(bookingId), ...ACTIVE_VISIT });
   return doc ? cancelBookingDoc(doc) : null;
 }
 
@@ -990,10 +1000,10 @@ async function cancelBookingDoc(doc: BookingDoc): Promise<CancelResult | null> {
 
   // Only the request that actually flips confirmed -> cancelled frees the
   // seat, so a double-click or two tabs can't release it twice.
-  // Archiving also frees the seat, so the booking must still be in use here:
+  // Archiving can also free the seat, so the visit must still be on here:
   // a cancel and an archive racing can't both give it back.
   const updated = await bookings.findOneAndUpdate(
-    { _id: doc._id, status: "confirmed", ...LIVE_BOOKING },
+    { _id: doc._id, status: "confirmed", ...ACTIVE_VISIT },
     { $set: { status: "cancelled" } },
     { returnDocument: "after" },
   );
@@ -1282,7 +1292,7 @@ export async function listSlotBookings(
   const { bookings } = await collections();
   const docs = await bookings
     .find(
-      { ...LIVE_BOOKING, status: "confirmed", date: { $gte: from, $lte: to } },
+      { ...ACTIVE_VISIT, status: "confirmed", date: { $gte: from, $lte: to } },
       { projection: { slotId: 1, patient: 1, intake: 1, patientType: 1 } },
     )
     .toArray();
@@ -1726,7 +1736,7 @@ export async function saveWeekSchedule(
 
   const holders = booked.length
     ? await bookings
-        .find({ ...LIVE_BOOKING, slotId: { $in: booked.map((slot) => slot._id) }, status: "confirmed" })
+        .find({ ...ACTIVE_VISIT, slotId: { $in: booked.map((slot) => slot._id) }, status: "confirmed" })
         .toArray()
     : [];
   const keptBooked = booked
@@ -1811,7 +1821,7 @@ async function closeDay(date: string): Promise<Pick<HolidayChange, "closed" | "k
   }
   const holders = booked.length
     ? await bookings
-        .find({ ...LIVE_BOOKING, slotId: { $in: booked.map((slot) => slot._id) }, status: "confirmed" })
+        .find({ ...ACTIVE_VISIT, slotId: { $in: booked.map((slot) => slot._id) }, status: "confirmed" })
         .toArray()
     : [];
   const keptBooked = booked.map((slot) => ({
@@ -2369,13 +2379,14 @@ export async function getSlotProvider(slotId: string): Promise<string | null> {
 }
 
 /**
- * A booking in use. Admin pages pass `archived` to open one from the Archive
- * too; a booking deleted for good is never returned.
+ * A booking in the office's lists. Admin pages pass `archived` to open one
+ * from the Archive too, the patient's link `visit` for any visit still on; a
+ * booking deleted for good is never returned.
  */
-export async function getBookingById(id: string, options: { archived?: boolean } = {}): Promise<Booking | null> {
+export async function getBookingById(id: string, options: { archived?: boolean; visit?: boolean } = {}): Promise<Booking | null> {
   const { bookings } = await collections();
   if (!ObjectId.isValid(id)) return null;
-  const doc = await bookings.findOne({ _id: new ObjectId(id), ...(options.archived ? { purgedAt: null } : LIVE_BOOKING) });
+  const doc = await bookings.findOne({ _id: new ObjectId(id), ...(options.archived ? { purgedAt: null } : options.visit ? ACTIVE_VISIT : LIVE_BOOKING) });
   return doc ? serializeBooking(doc) : null;
 }
 
@@ -2387,7 +2398,7 @@ export async function getBookingById(id: string, options: { archived?: boolean }
 export async function getBookingByToken(token: string): Promise<Booking | null> {
   const id = bookingIdFromToken(token);
   if (!id) return null;
-  const booking = await getBookingById(id);
+  const booking = await getBookingById(id, { visit: true });
   if (!booking || manageLinkExpired(booking.date, arizonaTodayIso())) return null;
   return booking;
 }
@@ -2401,7 +2412,7 @@ export async function nextUpcomingBooking(email: string, except?: string | null)
   const { bookings } = await collections();
   const docs = await bookings
     .find({
-      ...LIVE_BOOKING,
+      ...ACTIVE_VISIT,
       "patient.email": email.trim().toLowerCase(),
       status: "confirmed",
       date: { $gte: arizonaTodayIso() },
@@ -2440,7 +2451,7 @@ export type ReminderKey = "threeDay" | "oneDay";
 export async function listReminderCandidates(date: string, key: ReminderKey): Promise<Booking[]> {
   const { bookings } = await collections();
   const docs = await bookings
-    .find({ ...LIVE_BOOKING, date, status: "confirmed", [`reminders.${key}`]: { $exists: false } })
+    .find({ ...ACTIVE_VISIT, date, status: "confirmed", [`reminders.${key}`]: { $exists: false } })
     .limit(500)
     .toArray();
   return docs.map(serializeBooking);
@@ -2462,7 +2473,7 @@ export async function claimReminder(id: string, key: ReminderKey): Promise<boole
 export async function saveIntake(id: string, intake: Intake): Promise<Booking | null> {
   const { bookings } = await collections();
   const doc = await bookings.findOneAndUpdate(
-    { _id: new ObjectId(id), ...LIVE_BOOKING },
+    { _id: new ObjectId(id), ...ACTIVE_VISIT },
     { $set: { intake } },
     { returnDocument: "after" },
   );
@@ -2499,7 +2510,9 @@ export async function setBookingStatus(
   const { slots, bookings } = await collections();
   if (!ObjectId.isValid(id)) return null;
   const _id = new ObjectId(id);
-  const existing = await bookings.findOne({ _id, ...LIVE_BOOKING });
+  // The office can also cancel a visit it archived early; un-cancelling is
+  // only for bookings in its lists.
+  const existing = await bookings.findOne({ _id, ...(status === "cancelled" ? ACTIVE_VISIT : LIVE_BOOKING) });
   if (!existing || existing.status === status) {
     return existing ? { booking: serializeBooking(existing), changed: false } : null;
   }
@@ -2508,7 +2521,7 @@ export async function setBookingStatus(
     // Only the request that flips confirmed -> cancelled frees the seat, so a
     // double-click or two admins can't release it twice (or email twice).
     const doc = await bookings.findOneAndUpdate(
-      { _id, status: "confirmed", ...LIVE_BOOKING },
+      { _id, status: "confirmed", ...ACTIVE_VISIT },
       { $set: { status } },
       { returnDocument: "after" },
     );
@@ -2539,43 +2552,56 @@ export async function setBookingStatus(
 /* ------------------------------------------------------------- archive -- */
 
 /**
- * Archives one booking. A confirmed one gives its seat back, exactly as a
- * delete always did, so someone else can book that time. Only the request
- * that actually archives it frees the seat.
+ * Archives one booking. A visit still to come stays on: the office is tidying
+ * its list, so the patient keeps the time, the reminders and the link, and
+ * only cancelling frees the time. Deleting a patient (withUser) does free it.
+ * A confirmed visit that is over gives its seat back. Only the request that
+ * actually archives it frees the seat.
  */
 async function archiveBookingDoc(
   _id: ObjectId,
   by: string,
   withUser: ObjectId | null = null,
-): Promise<{ archived: boolean; freed: boolean }> {
+): Promise<{ archived: boolean; freed: boolean; kept: boolean }> {
   const { bookings } = await collections();
-  const doc = await bookings.findOneAndUpdate(
-    { _id, ...LIVE_BOOKING },
-    { $set: { archivedAt: new Date(), archivedBy: by, archivedWithUser: withUser } },
-  );
-  if (!doc) return { archived: false, freed: false };
-  if (doc.status !== "confirmed") return { archived: true, freed: false };
-  await releaseSeat(doc.slotId);
-  return { archived: true, freed: true };
+  // Read, then archive only if its status is still the one read: a cancel at
+  // the same moment changes who gives the seat back, so look again then.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const doc = await bookings.findOne({ _id, ...LIVE_BOOKING });
+    if (!doc) break;
+    const kept = doc.status === "confirmed" && !withUser && !hasStarted(doc);
+    const done = await bookings.updateOne(
+      { _id, status: doc.status, ...LIVE_BOOKING },
+      { $set: { archivedAt: new Date(), archivedBy: by, archivedWithUser: withUser, ...(kept ? { keptVisit: true } : {}) } },
+    );
+    if (done.modifiedCount !== 1) continue;
+    const freed = doc.status === "confirmed" && !kept;
+    if (freed) await releaseSeat(doc.slotId);
+    return { archived: true, freed, kept };
+  }
+  return { archived: false, freed: false, kept: false };
 }
 
 /**
- * "Delete booking": it moves to Admin → Archive. Its time becomes free for
- * others, it leaves every list and the patient's pages, and the dashboard
- * keeps counting it as a booking that was made.
+ * "Delete booking": it moves to Admin → Archive and leaves the office's lists;
+ * the dashboard keeps counting it. `kept`: the visit is still to come, so its
+ * time stays booked. Null when there was no such booking to archive.
  */
-export async function archiveBooking(id: string, by: string): Promise<boolean> {
-  if (!ObjectId.isValid(id)) return false;
-  return (await archiveBookingDoc(new ObjectId(id), by)).archived;
+export async function archiveBooking(id: string, by: string): Promise<{ kept: boolean } | null> {
+  if (!ObjectId.isValid(id)) return null;
+  const { archived, kept } = await archiveBookingDoc(new ObjectId(id), by);
+  return archived ? { kept } : null;
 }
 
 /**
- * Back from the Archive. A confirmed booking needs its seat again: if someone
- * else has booked that time since, it stays in the Archive.
+ * Back from the Archive. A visit that kept its time just returns to the lists.
+ * Any other confirmed booking needs its seat again: if someone else has booked
+ * that time since, it stays in the Archive.
  */
 async function restoreBookingDoc(doc: BookingDoc): Promise<boolean> {
   const { bookings, slots } = await collections();
-  if (doc.status === "confirmed") {
+  const needsSeat = doc.status === "confirmed" && !doc.keptVisit;
+  if (needsSeat) {
     const seat = await slots.findOneAndUpdate(
       { _id: doc.slotId, $expr: { $lt: ["$booked", "$capacity"] } },
       { $inc: { booked: 1 } },
@@ -2584,9 +2610,9 @@ async function restoreBookingDoc(doc: BookingDoc): Promise<boolean> {
   }
   const done = await bookings.updateOne(
     { _id: doc._id, ...ARCHIVED_BOOKING },
-    { $set: { archivedAt: null, archivedBy: null, archivedWithUser: null } },
+    { $set: { archivedAt: null, archivedBy: null, archivedWithUser: null }, $unset: { keptVisit: "" } },
   );
-  if (done.modifiedCount !== 1 && doc.status === "confirmed") {
+  if (done.modifiedCount !== 1 && needsSeat) {
     // Restored or deleted meanwhile by someone else — give the seat back.
     await releaseSeat(doc.slotId);
   }
@@ -2655,9 +2681,8 @@ export async function restoreBookings(ids: string[]): Promise<{ restored: string
  */
 async function purgeBookingDoc(doc: BookingDoc): Promise<boolean> {
   const { bookings } = await collections();
-  // Only an archived booking (whose seat was already given back) is erased,
-  // and the erase is claimed first: if a restore wins the race, nothing is
-  // deleted, and two purges can't both run.
+  // Only an archived booking is erased, and the erase is claimed first: if a
+  // restore wins the race, nothing is deleted, and two purges can't both run.
   const before = await bookings.findOneAndUpdate(
     { _id: doc._id, ...ARCHIVED_BOOKING },
     {
@@ -2670,10 +2695,12 @@ async function purgeBookingDoc(doc: BookingDoc): Promise<boolean> {
         userId: null,
         archivedWithUser: null,
       },
-      $unset: { reasonNote: "", idPhotoId: "" },
+      $unset: { reasonNote: "", idPhotoId: "", keptVisit: "" },
     },
   );
   if (!before) return false;
+  // A visit archived early still held its time; nobody is left to come for it.
+  if (before.keptVisit && before.status === "confirmed") await releaseSeat(before.slotId);
   const photos = [before.idPhotoId, before.intake?.cardFrontId, before.intake?.cardBackId, before.intake?.photoIdId];
   await Promise.all(photos.map((photoId) => deletePhoto(photoId ?? null)));
   const db = await getDb();

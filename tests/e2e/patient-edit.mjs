@@ -74,7 +74,8 @@ export async function run({ call, check, db, admin, mailDir }) {
   // Staff can still book a second visit (a follow-up the doctor asked for).
   const staffBooked = await call(A, "POST", "/api/doctor/bookings", { ...body("7:55 am"), patient: { ...person, email: patient.email } });
   check("the front desk can still book a second visit for the same patient", staffBooked.status === 201, `${staffBooked.status}`);
-  if (staffBooked.data?.booking?.id) await call(A, "DELETE", `/api/admin/bookings/${staffBooked.data.booking.id}`);
+  // Cancelled, not just archived: only that gives the time back.
+  if (staffBooked.data?.booking?.id) await call(A, "PATCH", `/api/admin/bookings/${staffBooked.data.booking.id}`, { status: "cancelled" });
 
   // ---- Edit details.
   const page = (await call(P, "GET", `/my-bookings/appointments/${id}/edit`)).text.replace(/<!-- -->/g, "");

@@ -53,7 +53,8 @@ describe("office notices", () => {
       { kind: "updated" as const, fields: ["Mobile phone", "Home address"] },
       { kind: "cancelled" as const, by: "patient" as const },
       { kind: "cancelled" as const, by: "staff" as const },
-      { kind: "archived" as const },
+      { kind: "archived" as const, kept: true },
+      { kind: "archived" as const, kept: false },
     ];
     for (const event of events) {
       const mail = officeEmail(event, booking);

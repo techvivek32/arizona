@@ -66,6 +66,7 @@ export async function run({ call, check, db, admin }) {
   check("…and the bookings list flags it", list.includes("Banner Medicare Advantage Dual (verify — not on our list)"));
 
   for (const result of [typed, listed]) {
-    if (result.data?.booking?.id) await call(A, "DELETE", `/api/admin/bookings/${result.data.booking.id}`);
+    // Cancelled, not just archived: only that gives the time back.
+    if (result.data?.booking?.id) await call(A, "PATCH", `/api/admin/bookings/${result.data.booking.id}`, { status: "cancelled" });
   }
 }

@@ -103,5 +103,6 @@ export async function run({ call, check, db, admin, doctor }) {
   const indiaDetail = (await call(A, "GET", `/admin/bookings/${india.data?.booking?.id}`)).text;
   check("…and the front desk can call it", indiaDetail.includes('href="tel:+919876543210"'));
   if (india.data?.booking?.id) await call(P, "PATCH", `/api/my/bookings/${india.data.booking.id}`, { status: "cancelled" });
-  if (staff.data?.booking?.id) await call(A, "DELETE", `/api/admin/bookings/${staff.data.booking.id}`);
+  // Cancelled, not just archived: only that gives the time back.
+  if (staff.data?.booking?.id) await call(A, "PATCH", `/api/admin/bookings/${staff.data.booking.id}`, { status: "cancelled" });
 }

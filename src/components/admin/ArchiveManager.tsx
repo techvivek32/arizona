@@ -139,6 +139,36 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
     }
   }
 
+  /** A visit archived early that the patient won't come to: frees its time and emails them. */
+  async function cancelVisit(booking: Booking) {
+    if (!window.confirm("Cancel this visit? Its time opens for others and the patient is emailed that it is cancelled.")) return;
+    setBusy(true);
+    setError("");
+    setOk("");
+    try {
+      const response = await fetch(`/api/admin/bookings/${booking.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "cancelled" }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(data.error ?? "Could not cancel the visit");
+        return;
+      }
+      setBookings((current) => current.map((item) => (item.id === booking.id ? data.booking : item)));
+      setOk("Visit cancelled — its time is open again.");
+    } catch {
+      setError("Could not reach the server");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const stillOn = (booking: Booking) =>
+    booking.keptVisit === true && booking.status === "confirmed" && booking.date >= todayIso;
+  const chosenStillOn = kind === "bookings" ? bookingRows.filter((row) => selected.has(row.id) && stillOn(row)).length : 0;
+
   return (
     <div className="mt-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -287,6 +317,20 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
                       <td className="px-3 py-3">{booking.reason}</td>
                       <td className="px-3 py-3">
                         <StatusBadge status={booking.status} /> <UpdatedBadge at={booking.patientUpdatedAt} />
+                        {stillOn(booking) && (
+                          <span className="mt-1.5 block text-[12px] text-plum-soft">
+                            Time still booked ·{" "}
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void cancelVisit(booking)}
+                              aria-label={`Cancel visit for ${booking.patient.firstName} ${booking.patient.lastName}`}
+                              className="focus-ring font-semibold text-wine link-underline disabled:opacity-60"
+                            >
+                              Cancel visit
+                            </button>
+                          </span>
+                        )}
                         {booking.source && (
                           <AdTag source={booking.source} className="mt-1.5 block w-fit text-[11px] font-semibold" />
                         )}
@@ -355,6 +399,12 @@ export default function ArchiveManager({ bookings: initialBookings, patients: in
                   ? "The patient's details, check-in answers and photos, and emails sent about these bookings are erased."
                   : "Their account, every booking's patient details, check-in photos, emails and chats are erased."}
               </p>
+              {chosenStillOn > 0 && (
+                <p className="font-semibold text-wine-deep">
+                  {chosenStillOn === 1 ? "1 of these visits is" : `${chosenStillOn} of these visits are`} still to come. The
+                  time opens for others, and the patient gets no reminder and no email about it.
+                </p>
+              )}
               <p className="font-semibold text-plum">The dashboard&apos;s booking counts stay the same.</p>
               <p>This can&apos;t be undone.</p>
             </div>

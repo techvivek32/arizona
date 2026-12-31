@@ -23,7 +23,8 @@ export type OfficeEvent =
   | { kind: "rescheduled"; from: Booking }
   | { kind: "updated"; fields: string[] }
   | { kind: "cancelled"; by: "patient" | "staff" }
-  | { kind: "archived" };
+  /** `kept`: the visit is still to come, so its time stays booked. */
+  | { kind: "archived"; kept: boolean };
 
 /**
  * Where these go: OFFICE_NOTIFY_EMAIL when set, otherwise the inbox the site
@@ -71,7 +72,10 @@ export function officeEmail(event: OfficeEvent, booking: Booking) {
       event.kind === "cancelled" && event.by === "staff"
         ? "Staff cancelled this appointment in Admin. The patient was emailed."
         : "The patient cancelled this appointment. The time is open again.",
-    archived: "An admin deleted this booking. It is in Admin → Archive and its time is open again.",
+    archived:
+      event.kind === "archived" && event.kept
+        ? "An admin moved this booking to Admin → Archive. The visit is still on: its time stays booked and the patient still gets reminders. If the patient isn't coming, press Cancel visit in the Archive."
+        : "An admin deleted this booking. It is in Admin → Archive.",
   };
 
   const rows: [string, string][] = [

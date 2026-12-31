@@ -14,9 +14,9 @@ export default async function ArchivePage() {
     <div>
       <h1 className="font-display text-[2rem] font-semibold leading-tight">Archive</h1>
       <p className="mt-1 max-w-[70ch] text-[15px] text-plum-soft">
-        Deleted bookings and patients wait here; their times were freed for others when they were deleted.
-        Restore them (if the time is still free), or tick some and delete them permanently. The dashboard&apos;s
-        booking counts stay the same either way.
+        Deleted bookings and patients wait here. A visit marked <strong>Time still booked</strong> is still on: the
+        patient keeps the time and gets reminders — press Cancel visit if they aren&apos;t coming. Restore any of them,
+        or tick some and delete them permanently. The dashboard&apos;s booking counts stay the same either way.
       </p>
       <ArchiveManager bookings={bookings} patients={patients} />
     </div>

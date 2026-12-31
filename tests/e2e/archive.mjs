@@ -1,8 +1,9 @@
-// Admin → Archive: deleting a booking or a patient archives it and frees the
-// time; restore it (if the time is still free), or delete it for good. The
-// dashboard's booking counts never move — only "Open times" does.
+// Admin → Archive: deleting a booking archives it. A visit still to come stays
+// on — its time, reminders and the patient's link are kept until someone
+// cancels it. Deleting a patient frees their times. Restore, or delete for
+// good. The dashboard's booking counts never move — only "Open times" does.
 import { ObjectId } from "mongodb";
-import { addDays, arizonaToday, jar, manageToken, mondayOf } from "./lib.mjs";
+import { addDays, arizonaToday, bookingForm, jar, manageToken, mondayOf, TEST_ADDRESS } from "./lib.mjs";
 
 /** The dashboard's booking counts (Today, Next 7 days, Visits · last 30 days) — not "Open times". */
 async function kpis(call, A) {
@@ -23,7 +24,7 @@ export async function run({ call, check, db, admin, doctor }) {
 
   // ------------------------------------------------------------ a booking --
   const target = await bookings.findOne(
-    { status: "confirmed", archivedAt: null, purgedAt: null, date: { $gt: arizonaToday() } },
+    { status: "confirmed", archivedAt: null, purgedAt: null, userId: { $ne: null }, date: { $gt: arizonaToday() } },
     { sort: { date: 1 } },
   );
   const id = target._id.toString();
@@ -35,15 +36,44 @@ export async function run({ call, check, db, admin, doctor }) {
   check("…it leaves the bookings list", !(await call(A, "GET", "/api/admin/bookings")).data.bookings.some((b) => b.id === id));
   check("…and is listed in the Archive", (await call(A, "GET", "/api/admin/archive")).data.bookings.some((b) => b.id === id));
   check("…the dashboard's booking counts don't change", (await kpis(call, A)) === before, await kpis(call, A));
-  check("…and its time is free for someone else again", (await seats()) === seatsBefore - 1);
+  // The visit is still on: nothing changes for the patient.
+  const link = `/appointment/${manageToken(id)}`;
+  const invalid = async () => (await call(null, "GET", link)).text.includes("This link isn&#x27;t valid");
+  const timeOpen = async () =>
+    (await call(null, "GET", `/api/availability?start=${target.date}&days=1`)).data.days[0].slots.some((slot) => slot.id === target.slotId.toString());
+  check("…its time stays booked: nobody else can take it", archived.data.kept === true && (await seats()) === seatsBefore && !(await timeOpen()));
+  check("…the patient's appointment link still opens it", !(await invalid()));
+  const V = jar();
+  await call(V, "POST", "/api/auth/session", { email: target.patient.email, password: "Demo@2026" });
+  const mine = (await call(V, "GET", "/api/my/bookings")).data.bookings?.find((b) => b.id === id);
   check(
-    "…the patient's appointment link no longer opens it",
-    (await call(null, "GET", `/appointment/${manageToken(id)}`)).text.includes("This link isn&#x27;t valid"),
+    "…it stays in the patient's My bookings, without saying the office archived it",
+    mine?.status === "confirmed" && !mine.archivedAt && !("archivedBy" in mine) && !("keptVisit" in mine),
+    JSON.stringify(mine)?.slice(0, 120),
   );
+  const other = await db.collection("slots").findOne({ date: { $gt: arizonaToday() }, booked: 0, active: true });
+  const second = await call(V, "POST", "/api/bookings", bookingForm({
+    slotId: other._id.toString(),
+    reason: "OB-GYN Consultation",
+    patientType: "existing",
+    insurance: null,
+    patient: { email: target.patient.email, firstName: "Second", lastName: "Visit", dob: "1990-01-01", sex: "Female", phone: "(623) 555-0142", address: TEST_ADDRESS },
+  }));
+  check("…so they can't book a second visit meanwhile", second.status === 409 && second.data.code === "already-booked", `${second.status} ${second.text.slice(0, 80)}`);
+  await bookings.updateOne({ _id: target._id }, { $set: { date: addDays(arizonaToday(), 1) }, $unset: { reminders: "" } });
+  const cron = await call(null, "GET", "/api/cron/reminders", undefined, { authorization: `Bearer ${process.env.E2E_CRON_SECRET}` });
+  check("…and they still get the reminder", cron.status === 200 && Boolean((await bookings.findOne({ _id: target._id })).reminders?.oneDay), cron.text.slice(0, 120));
+  await bookings.updateOne({ _id: target._id }, { $set: { date: target.date } });
+  const archivePage = (await call(A, "GET", "/admin/archive")).text;
+  check("…the Archive marks it as still booked, with a way to cancel", archivePage.includes("Time still booked") && archivePage.includes("Cancel visit"));
   check("…the Archive page opens", (await call(A, "GET", "/admin/archive")).text.includes("Delete permanently"));
   check("…and the booking's own page says it is archived", (await call(A, "GET", `/admin/bookings/${id}`)).text.includes("This booking is in the Archive"));
 
-  // Someone else takes the time meanwhile: it can't be restored.
+  // One archived before this rule had given its time back: it stays that way,
+  // and if someone else takes the time meanwhile it can't be restored.
+  await bookings.updateOne({ _id: target._id }, { $unset: { keptVisit: "" } });
+  await db.collection("slots").updateOne({ _id: target.slotId }, { $inc: { booked: -1 } });
+  check("a booking archived before this rule is left as it was: link closed, time open", (await invalid()) && (await timeOpen()));
   const slot = await db.collection("slots").findOne({ _id: target.slotId });
   await db.collection("slots").updateOne({ _id: slot._id }, { $set: { booked: slot.capacity } });
   const blocked = await call(A, "POST", "/api/admin/archive", { kind: "bookings", action: "restore", ids: [id] });
@@ -63,6 +93,10 @@ export async function run({ call, check, db, admin, doctor }) {
   check("…booking counts still the same", (await kpis(call, A)) === before);
 
   await call(A, "DELETE", `/api/admin/bookings/${id}`);
+  await call(A, "POST", "/api/admin/archive", { kind: "bookings", action: "restore", ids: [id] });
+  check("restoring a visit that kept its time doesn't count it twice", (await seats()) === seatsBefore && !("keptVisit" in (await bookings.findOne({ _id: target._id }))));
+
+  await call(A, "DELETE", `/api/admin/bookings/${id}`);
   const live = (await call(A, "GET", "/api/admin/bookings")).data.bookings[0];
   check(
     "only archived bookings can be deleted for good",
@@ -78,7 +112,7 @@ export async function run({ call, check, db, admin, doctor }) {
   );
   check("…keeps only what the dashboard counts", doc.date === target.date && doc.time === target.time && doc.status === target.status && doc.providerId === target.providerId);
   check("…the dashboard's booking counts are still the same", (await kpis(call, A)) === before, await kpis(call, A));
-  check("…and the time stays free", (await seats()) === seatsBefore - 1);
+  check("…and frees the time it still held", (await seats()) === seatsBefore - 1);
   check(
     "…it's gone from the Archive and can't be opened",
     !(await call(A, "GET", "/api/admin/archive")).data.bookings.some((b) => b.id === id) && (await call(A, "GET", `/admin/bookings/${id}`)).status === 404,
@@ -159,6 +193,15 @@ export async function run({ call, check, db, admin, doctor }) {
   );
   const raceSeats = async () => (await db.collection("slots").findOne({ _id: race.slotId })).booked;
   const seats0 = await raceSeats();
+  // Cancelling a visit archived early frees its time, once.
+  await call(A, "DELETE", `/api/admin/bookings/${race._id}`);
+  const cancelled = await call(A, "PATCH", `/api/admin/bookings/${race._id}`, { status: "cancelled" });
+  await call(A, "PATCH", `/api/admin/bookings/${race._id}`, { status: "cancelled" });
+  check("Cancel visit in the Archive frees the time, once", cancelled.status === 200 && (await raceSeats()) === seats0 - 1);
+  check("…it can't be un-cancelled from there", (await call(A, "PATCH", `/api/admin/bookings/${race._id}`, { status: "confirmed" })).status === 404);
+  await call(A, "POST", "/api/admin/archive", { kind: "bookings", action: "restore", ids: [race._id.toString()] });
+  await call(A, "PATCH", `/api/admin/bookings/${race._id}`, { status: "confirmed" });
+  check("…restore, then un-cancel: the time is held again", (await raceSeats()) === seats0);
   await Promise.all([
     call(A, "DELETE", `/api/admin/bookings/${race._id}`),
     call(A, "PATCH", `/api/admin/bookings/${race._id}`, { status: "cancelled" }),

@@ -252,6 +252,11 @@ export type BookingDoc = {
    */
   archivedAt?: Date | null;
   archivedBy?: string | null;
+  /**
+   * Archived before the visit: only the office's list is tidied. The visit is
+   * still on, so it keeps its time, reminders and the patient's link.
+   */
+  keptVisit?: boolean;
   /** Archived together with this patient account (restored with it too). */
   archivedWithUser?: ObjectId | null;
   purgedAt?: Date | null;
@@ -319,10 +324,14 @@ export function serializeSlot(doc: SlotDoc): Slot {
  */
 export function patientView(booking: Booking): Booking {
   // The ID photo is only ever shown to staff, so even its id stays behind.
-  const { intake, idPhotoId, ...rest } = booking;
+  // Whether, when and by whom the office archived it is the office's business.
+  const { intake, idPhotoId, archivedBy, keptVisit, ...rest } = booking;
   void idPhotoId;
+  void archivedBy;
+  void keptVisit;
   return {
     ...rest,
+    archivedAt: null,
     // Only submittedAt is set; the other Intake fields are deliberately absent.
     intake: intake ? ({ submittedAt: intake.submittedAt } as Intake) : null,
   };
